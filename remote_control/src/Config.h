@@ -1,0 +1,25 @@
+#pragma once
+
+#include <Arduino.h>
+
+// ============================================================
+// Config.h - 하드웨어/소프트웨어 설정 (WiFi 자격증명은 secrets.h)
+// ============================================================
+
+// ----- Hardware pins -----
+constexpr uint8_t PIN_IR_TX = 4;   // IR 송신 모듈 (드라이버 내장)
+constexpr uint8_t PIN_IR_RX = 5;   // IR 수신 모듈 (학습/캡처용, 선택)
+
+// ----- LG AC settings -----
+constexpr uint8_t LG_AC_TEMP_MIN = 18;
+constexpr uint8_t LG_AC_TEMP_MAX = 30;
+constexpr uint8_t LG_AC_TEMP_DEFAULT = 24;
+
+// ----- HTTP server -----
+constexpr uint16_t HTTP_PORT = 80;
+
+// ----- mDNS hostname (집 안 접근용) -----
+constexpr const char* HOSTNAME = "esp32-ac";
+
+// ----- IR transmission options -----
+constexpr uint8_t IR_REPEAT = 2;  // 동일 신호 반복 송신 횟수 (1 이상)

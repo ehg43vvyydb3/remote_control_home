@@ -1,0 +1,12 @@
+# PlatformIO
+.pio
+.vscode/
+*.code-workspace
+
+# Build artifacts
+build/
+*.bin
+*.elf
+
+# Secrets - WiFi credentials must not be committed
+remote_control/src/secrets.h
