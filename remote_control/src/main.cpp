@@ -147,7 +147,8 @@ void setupRoutes() {
 
 void setup() {
     Serial.begin(115200);
-    while (!Serial) { delay(10); }
+    // No wait-for-host loop here: this board runs headless in the field,
+    // so it must boot even when no serial monitor is ever attached.
     delay(100);
 
     Serial.println("\n[ESP32-S3] LG AC Remote starting...");

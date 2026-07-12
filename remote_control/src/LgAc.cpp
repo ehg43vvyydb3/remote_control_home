@@ -2,7 +2,6 @@
 #include "Config.h"
 
 #include <IRrecv.h>
-#include <IRsend.h>
 #include <IRremoteESP8266.h>
 #include <IRutils.h>
 #include <ir_LG.h>
@@ -15,9 +14,8 @@ namespace LgAc {
 
 namespace {
 
-IRsend  irsend(PIN_IR_TX);
 IRrecv  irrecv(PIN_IR_RX, 1024, 50, true);  // 50us timeout (LG 프로토콜용)
-IRLgAc  lgAc(0);
+IRLgAc  lgAc(PIN_IR_TX);
 
 State   currentState{
     .power        = false,
@@ -43,14 +41,8 @@ void sendCurrentState() {
         case Mode::AUTO: lgAc.setMode(kLgAcAuto); break;
     }
 
-    uint32_t code = lgAc.getRaw();
-
-    for (uint8_t i = 0; i < IR_REPEAT; ++i) {
-        irsend.sendLG(code);
-        if (i + 1 < IR_REPEAT) {
-            delay(100);  // 반복 간 짧은 간격
-        }
-    }
+    // IRLgAc::send()'s repeat param is *additional* repeats after the first send.
+    lgAc.send(IR_REPEAT - 1);
 
     refreshStateTimestamp();
 
@@ -58,14 +50,14 @@ void sendCurrentState() {
                   currentState.power ? "on" : "off",
                   static_cast<int>(currentState.mode),
                   currentState.temp,
-                  code);
+                  lgAc.getRaw());
 }
 
 } // namespace
 
 void begin() {
-    irsend.begin();
-    irsend.calibrate();
+    lgAc.begin();
+    lgAc.calibrate();
 
     if (receiverEnabled) {
         irrecv.setUnknownThreshold(12);
