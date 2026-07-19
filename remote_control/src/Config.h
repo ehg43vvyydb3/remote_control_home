@@ -23,3 +23,10 @@ constexpr const char* HOSTNAME = "esp32-ac";
 
 // ----- IR transmission options -----
 constexpr uint8_t IR_REPEAT = 2;  // 동일 신호 반복 송신 횟수 (1 이상)
+
+// ----- Cloud MQTT (원격 제어, plan.md 10장) -----
+// 기기 1대뿐이므로 device-id는 고정값으로 하드코딩 (레지스트리 불필요).
+constexpr uint16_t MQTT_PORT = 8883;  // TLS
+constexpr const char* MQTT_CMD_TOPIC    = "ac/lgac1/cmd";
+constexpr const char* MQTT_STATUS_TOPIC = "ac/lgac1/status";
+constexpr uint32_t MQTT_RECONNECT_INTERVAL_MS = 5000;

@@ -122,7 +122,7 @@ void handleReceiver() {
             Serial.println("[LgAc::RX] UNKNOWN");
             Serial.print("rawData: ");
             for (uint16_t i = 1; i < results.rawlen; ++i) {
-                Serial.print(results.rawbuf[i] * RAWTICKS);
+                Serial.print(results.rawbuf[i] * RAWTICK);
                 if (i + 1 < results.rawlen) {
                     Serial.print(",");
                 }

@@ -8,5 +8,6 @@ build/
 *.bin
 *.elf
 
-# Secrets - WiFi credentials must not be committed
+# Secrets - WiFi/MQTT credentials must not be committed
 remote_control/src/secrets.h
+remote_control/web/remote.html

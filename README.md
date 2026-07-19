@@ -20,14 +20,8 @@
 │       ├── LgAc.h/.cpp         # LG AC IR 송수신 래퍼
 │       └── main.cpp             # WiFi + HTTP 서버
 │
-└── pi_apps/remote_control/       # Raspberry Pi Tailscale 프록시
-    ├── env.example              # 환경변수 템플릿
-    ├── main.py                  # FastAPI 프록시
-    ├── requirements.txt
-    ├── run.sh                   # 개발 실행
-    ├── remote_control.service   # systemd 서비스 파일
-    ├── install_service.sh
-    └── README.md
+└── pi_apps/remote_control/       # (폐기 예정) 구 Raspberry Pi Tailscale 프록시 —
+    └── ...                      # Pi가 작업실로 이동하며 클라우드 MQTT 방식으로 대체됨
 ```
 
 ## 하드웨어 준비
@@ -58,12 +52,11 @@
 | GET | `/status` | 마지막 상태 JSON |
 | GET | `/` | 웹 UI |
 
-## 원격 접근 (Tailscale)
+## 원격 접근 (클라우드 MQTT, Pi 프록시 대체)
 
-1. Pi에 Tailscale 설치, 상시 구동
-2. Pi에서 `pi_apps/remote_control/` 설정 후 systemd 등록
-3. 휴대폰 Tailscale 연결
-4. 브라우저에서 `http://<pi-tailscale-ip>:8000/` 접속
+Pi가 작업실로 이동해 집에 상시 중계 기기가 없어짐에 따라, 외출 중 제어는 ESP32가
+클라우드 MQTT 브로커에 아웃바운드 TLS로 상시 구독하는 방식으로 전환한다. 자세한 설계는
+`plan.md` 10장 참고. 집 안 제어(로컬 HTTP API)는 그대로 유지.
 
 ## 개발 체크리스트
 
@@ -71,4 +64,4 @@
 - [ ] IR 송신 테스트로 에어컨 반응 확인
 - [ ] `/status` 및 웹 UI 연동 확인
 - [ ] mDNS `esp32-ac.local` 동작 확인
-- [ ] Tailscale 외부망 접속 테스트
+- [ ] 클라우드 MQTT 브로커 연동 및 외부망 제어 테스트

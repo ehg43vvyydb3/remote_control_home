@@ -2,12 +2,13 @@
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
 #include <LittleFS.h>
-#include <ArduinoJson.h>
 #include <ESPmDNS.h>
 
 #include "Config.h"
 #include "LgAc.h"
 #include "secrets.h"
+#include "Commands.h"
+#include "Mqtt.h"
 
 // ============================================================
 // main.cpp - setup()/loop(), Wi-Fi 연결, HTTP 라우팅
@@ -16,39 +17,6 @@
 namespace {
 
 AsyncWebServer server(HTTP_PORT);
-
-String modeToString(LgAc::Mode mode) {
-    switch (mode) {
-        case LgAc::Mode::COOL: return "cool";
-        case LgAc::Mode::DRY:  return "dry";
-        case LgAc::Mode::FAN:  return "fan";
-        case LgAc::Mode::AUTO: return "auto";
-        default:               return "cool";
-    }
-}
-
-String buildStatusJson() {
-    const auto& st = LgAc::getState();
-    JsonDocument doc;
-    doc["power"]   = st.power ? "on" : "off";
-    doc["mode"]    = modeToString(st.mode);
-    doc["temp"]    = st.temp;
-    doc["lastUpdatedAt"] = st.lastUpdatedAt;
-
-    String body;
-    serializeJson(doc, body);
-    return body;
-}
-
-// /temp/24 형태에서 온도 추츨
-uint8_t parseTempFromUrl(const String& url) {
-    int lastSlash = url.lastIndexOf('/');
-    if (lastSlash == -1 || lastSlash == url.length() - 1) {
-        return 0;
-    }
-    String tempStr = url.substring(lastSlash + 1);
-    return static_cast<uint8_t>(tempStr.toInt());
-}
 
 void setupWiFi() {
     Serial.print("[WiFi] Connecting");
@@ -75,58 +43,42 @@ void setupWiFi() {
 void setupRoutes() {
     // ----- Power -----
     server.on("/power/on", HTTP_GET, [](AsyncWebServerRequest* request) {
-        LgAc::powerOn();
-        request->send(200, "application/json", R"({"result":"ok","action":"power_on"})");
+        request->send(200, "application/json", Commands::execute("power/on"));
     });
 
     server.on("/power/off", HTTP_GET, [](AsyncWebServerRequest* request) {
-        LgAc::powerOff();
-        request->send(200, "application/json", R"({"result":"ok","action":"power_off"})");
+        request->send(200, "application/json", Commands::execute("power/off"));
     });
 
     // ----- Mode -----
     server.on("/mode/cool", HTTP_GET, [](AsyncWebServerRequest* request) {
-        LgAc::setMode(LgAc::Mode::COOL);
-        request->send(200, "application/json", R"({"result":"ok","action":"mode_cool"})");
+        request->send(200, "application/json", Commands::execute("mode/cool"));
     });
 
     server.on("/mode/dry", HTTP_GET, [](AsyncWebServerRequest* request) {
-        LgAc::setMode(LgAc::Mode::DRY);
-        request->send(200, "application/json", R"({"result":"ok","action":"mode_dry"})");
+        request->send(200, "application/json", Commands::execute("mode/dry"));
     });
 
     server.on("/mode/fan", HTTP_GET, [](AsyncWebServerRequest* request) {
-        LgAc::setMode(LgAc::Mode::FAN);
-        request->send(200, "application/json", R"({"result":"ok","action":"mode_fan"})");
+        request->send(200, "application/json", Commands::execute("mode/fan"));
     });
 
     server.on("/mode/auto", HTTP_GET, [](AsyncWebServerRequest* request) {
-        LgAc::setMode(LgAc::Mode::AUTO);
-        request->send(200, "application/json", R"({"result":"ok","action":"mode_auto"})");
+        request->send(200, "application/json", Commands::execute("mode/auto"));
     });
 
     // ----- Temperature -----
     server.on("/temp/*", HTTP_GET, [](AsyncWebServerRequest* request) {
-        uint8_t temp = parseTempFromUrl(request->url());
-        if (temp == 0) {
-            request->send(400, "application/json", R"({"error":"invalid temperature path, use /temp/24"})");
-            return;
-        }
-        LgAc::setTemp(temp);
-        String response;
-        {
-            JsonDocument doc;
-            doc["result"] = "ok";
-            doc["action"] = "set_temp";
-            doc["temp"] = temp;
-            serializeJson(doc, response);
-        }
-        request->send(200, "application/json", response);
+        String url = request->url();
+        int lastSlash = url.lastIndexOf('/');
+        String cmd = "temp/" + (lastSlash == -1 ? String() : url.substring(lastSlash + 1));
+        String response = Commands::execute(cmd);
+        request->send(response.indexOf("\"error\"") == -1 ? 200 : 400, "application/json", response);
     });
 
     // ----- Status -----
     server.on("/status", HTTP_GET, [](AsyncWebServerRequest* request) {
-        request->send(200, "application/json", buildStatusJson());
+        request->send(200, "application/json", Commands::statusJson());
     });
 
     // ----- Web UI (LittleFS) -----
@@ -159,6 +111,9 @@ void setup() {
         LittleFS.begin(true);
     }
 
+    // Bring-up phase: capture the stock remote's IR signal over Serial (plan.md 5장).
+    // Flip back to false once LG/LG2 decoding is confirmed and normal control resumes.
+    LgAc::enableReceiver(true);
     LgAc::begin();
     setupWiFi();
 
@@ -171,10 +126,13 @@ void setup() {
     setupRoutes();
     server.begin();
     Serial.println("[HTTP] Server started");
+
+    Mqtt::begin();
 }
 
 void loop() {
     // 개발 중 수신 테스트용 (필요 시 LgAc::enableReceiver(true) 호출)
     LgAc::handleReceiver();
+    Mqtt::loop();
     delay(1);
 }

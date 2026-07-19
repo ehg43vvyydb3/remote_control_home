@@ -7,3 +7,10 @@
 #define WIFI_SSID  "YOUR_WIFI_SSID"
 #define WIFI_PASS  "YOUR_WIFI_PASSWORD"
 #endif
+
+// 클라우드 MQTT 브로커 (예: HiveMQ Cloud Serverless free tier)
+#ifndef MQTT_HOST
+#define MQTT_HOST  "YOUR_CLUSTER_ID.s1.eu.hivemq.cloud"
+#define MQTT_USER  "YOUR_MQTT_USERNAME"
+#define MQTT_PASS  "YOUR_MQTT_PASSWORD"
+#endif
