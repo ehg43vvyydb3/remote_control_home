@@ -26,10 +26,11 @@
 
 ## 하드웨어 준비
 
-| 부품 | GPIO |
-|---|---|
-| IR 송신 모듈 (드라이버 내장) | GPIO4 |
-| IR 수신 모듈 (개발/캡처용) | GPIO5 |
+| 부품 | GPIO | 전원 |
+|---|---|---|
+| IR 송신 모듈 (드라이버 내장, 1W) | GPIO4 | **3V3** (5Vin 핀은 USB 급전 시 전압 없음 — plan.md 4장 참고) |
+| IR 수신 모듈 (개발/캡처용) | GPIO5 | 3V3 |
+| DHT11 온습도 모듈 | GPIO6 | 3V3 |
 
 ## 빌드 및 업로드
 
@@ -48,9 +49,16 @@
 | GET | `/mode/dry` | 제습 |
 | GET | `/mode/fan` | 송풍 |
 | GET | `/mode/auto` | 자동 |
+| GET | `/fan/{low\|mid\|high\|auto}` | 바람 세기 (약/중/강/자동) |
 | GET | `/temp/{value}` | 온도 설정 (예: `/temp/24`) |
-| GET | `/status` | 마지막 상태 JSON |
+| GET | `/sched/{on\|off}/{HH:MM\|clear}` | 매일 켜기/끄기 시각 설정·해제 |
+| GET | `/timer/{on\|off}/{minutes}` | N분 후 켜기/끄기 타이머 |
+| GET | `/timer/cancel` | 타이머 취소 |
+| GET | `/status` | 마지막 상태 JSON (온습도·스케줄 포함) |
 | GET | `/` | 웹 UI |
+
+MQTT 원격 경로도 동일한 명령 문자열을 사용한다 (`ac/lgac1/cmd`에 `power/on`,
+`fan/high`, `sched/on/07:00` 형태로 발행).
 
 ## 원격 접근 (클라우드 MQTT, Pi 프록시 대체)
 

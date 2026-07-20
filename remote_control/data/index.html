@@ -35,9 +35,12 @@
         button:active { transform: scale(0.97); }
         button.primary { background: var(--primary); color: #fff; }
         button.danger { background: var(--danger); color: #fff; }
-        button.mode.active { outline: 3px solid var(--primary); }
+        button.mode.active, button.fanbtn.active { outline: 3px solid var(--primary); }
         .temp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
         .temp-grid button { padding: 14px 4px; }
+        .sched-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+        .sched-row button { padding: 10px 14px; font-size: .9rem; }
+        .sched-row input { padding: 8px; border: 1px solid #ccc; border-radius: 8px; font-size: 1rem; }
         .toast {
             position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
             background: rgba(0,0,0,0.75); color: #fff; padding: 10px 18px; border-radius: 20px;
@@ -68,8 +71,48 @@
         </div>
 
         <div class="status" style="margin-top:20px">
+            <h2>바람 세기</h2>
+            <div class="btn-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:0" id="fanGrid">
+                <button class="fanbtn" data="low"  onclick="call('/fan/low')">약</button>
+                <button class="fanbtn" data="mid"  onclick="call('/fan/mid')">중</button>
+                <button class="fanbtn" data="high" onclick="call('/fan/high')">강</button>
+                <button class="fanbtn" data="auto" onclick="call('/fan/auto')">자동</button>
+            </div>
+        </div>
+
+        <div class="status" style="margin-top:20px">
             <h2>온도 설정</h2>
             <div class="temp-grid" id="tempGrid"></div>
+        </div>
+
+        <div class="status" style="margin-top:20px">
+            <h2>매일 스케줄</h2>
+            <div class="sched-row">
+                <span>켜기</span>
+                <input type="time" id="schedOnTime">
+                <button onclick="setSched('on')">설정</button>
+                <button onclick="call('/sched/on/clear')">해제</button>
+            </div>
+            <div class="sched-row">
+                <span>끄기</span>
+                <input type="time" id="schedOffTime">
+                <button onclick="setSched('off')">설정</button>
+                <button onclick="call('/sched/off/clear')">해제</button>
+            </div>
+            <div id="schedText" style="color:var(--sub);font-size:.85rem;margin-top:8px"></div>
+        </div>
+
+        <div class="status" style="margin-top:20px">
+            <h2>타이머</h2>
+            <div class="sched-row">
+                <input type="number" id="timerMin" min="1" max="1440" value="30" style="width:70px"> 분
+                <button onclick="startTimer('on')">켜고 유지</button>
+                <button onclick="startTimer('off')">끄고 유지</button>
+            </div>
+            <div class="sched-row">
+                <button onclick="call('/timer/cancel')">타이머 취소</button>
+            </div>
+            <div id="timerText" style="color:var(--sub);font-size:.85rem;margin-top:8px"></div>
         </div>
     </div>
 
@@ -104,14 +147,46 @@
                 const modeText = {
                     cool: '냉방', dry: '제습', fan: '송풍', auto: '자동'
                 }[data.mode] || data.mode;
-                $('stateText').innerHTML = `전원: ${data.power === 'on' ? 'ON' : 'OFF'}<br>모드: ${modeText}<br>온도: ${data.temp}°C`;
+                let stateHtml = `전원: ${data.power === 'on' ? 'ON' : 'OFF'}<br>모드: ${modeText}<br>온도: ${data.temp}°C`;
+                if (data.roomTemp !== undefined) {
+                    stateHtml += `<br><span style="font-size:1.1rem;color:var(--sub)">실내 ${data.roomTemp}°C / 습도 ${data.roomHum}%</span>`;
+                }
+                $('stateText').innerHTML = stateHtml;
 
                 document.querySelectorAll('.mode').forEach(btn => {
                     btn.classList.toggle('active', btn.getAttribute('data') === data.mode);
                 });
+                document.querySelectorAll('.fanbtn').forEach(btn => {
+                    btn.classList.toggle('active', btn.getAttribute('data') === data.fan);
+                });
+
+                const schedParts = [];
+                if (data.schedOn) schedParts.push(`매일 ${data.schedOn} 켜기`);
+                if (data.schedOff) schedParts.push(`매일 ${data.schedOff} 끄기`);
+                if (data.timeSynced === false) schedParts.push('(시간 동기화 대기 중 - 스케줄 미동작)');
+                $('schedText').textContent = schedParts.length ? schedParts.join(' / ') : '설정된 스케줄 없음';
+
+                if (data.timerEndsIn !== undefined) {
+                    const m = Math.floor(data.timerEndsIn / 60), s = data.timerEndsIn % 60;
+                    $('timerText').textContent = `${m}분 ${s}초 후 ${data.timerAction === 'on' ? '켜짐' : '꺼짐'}`;
+                } else {
+                    $('timerText').textContent = '동작 중인 타이머 없음';
+                }
             } catch (e) {
                 $('stateText').textContent = '상태 조회 실패';
             }
+        }
+
+        function setSched(type) {
+            const t = $(type === 'on' ? 'schedOnTime' : 'schedOffTime').value;
+            if (!t) { showToast('시간을 먼저 선택하세요'); return; }
+            call('/sched/' + type + '/' + t);
+        }
+
+        function startTimer(type) {
+            const min = parseInt($('timerMin').value, 10);
+            if (!min || min < 1) { showToast('분을 입력하세요'); return; }
+            call('/timer/' + type + '/' + min);
         }
 
         function buildTempButtons() {

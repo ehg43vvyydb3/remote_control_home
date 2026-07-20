@@ -9,6 +9,8 @@
 #include "secrets.h"
 #include "Commands.h"
 #include "Mqtt.h"
+#include "Schedule.h"
+#include "RoomSensor.h"
 
 // ============================================================
 // main.cpp - setup()/loop(), Wi-Fi 연결, HTTP 라우팅
@@ -67,6 +69,23 @@ void setupRoutes() {
         request->send(200, "application/json", Commands::execute("mode/auto"));
     });
 
+    // ----- Fan speed -----
+    server.on("/fan/low", HTTP_GET, [](AsyncWebServerRequest* request) {
+        request->send(200, "application/json", Commands::execute("fan/low"));
+    });
+
+    server.on("/fan/mid", HTTP_GET, [](AsyncWebServerRequest* request) {
+        request->send(200, "application/json", Commands::execute("fan/mid"));
+    });
+
+    server.on("/fan/high", HTTP_GET, [](AsyncWebServerRequest* request) {
+        request->send(200, "application/json", Commands::execute("fan/high"));
+    });
+
+    server.on("/fan/auto", HTTP_GET, [](AsyncWebServerRequest* request) {
+        request->send(200, "application/json", Commands::execute("fan/auto"));
+    });
+
     // ----- Temperature -----
     server.on("/temp/*", HTTP_GET, [](AsyncWebServerRequest* request) {
         String url = request->url();
@@ -75,6 +94,17 @@ void setupRoutes() {
         String response = Commands::execute(cmd);
         request->send(response.indexOf("\"error\"") == -1 ? 200 : 400, "application/json", response);
     });
+
+    // ----- Schedule & Timer -----
+    // /sched/on/07:00, /sched/off/clear, /timer/on/30, /timer/cancel 등
+    // URL 경로에서 맨 앞 '/'만 뗀 것이 그대로 Commands 명령 형식이다.
+    auto passThrough = [](AsyncWebServerRequest* request) {
+        String cmd = request->url().substring(1);
+        String response = Commands::execute(cmd);
+        request->send(response.indexOf("\"error\"") == -1 ? 200 : 400, "application/json", response);
+    };
+    server.on("/sched/*", HTTP_GET, passThrough);
+    server.on("/timer/*", HTTP_GET, passThrough);
 
     // ----- Status -----
     server.on("/status", HTTP_GET, [](AsyncWebServerRequest* request) {
@@ -128,11 +158,15 @@ void setup() {
     Serial.println("[HTTP] Server started");
 
     Mqtt::begin();
+    Schedule::begin();
+    RoomSensor::begin();
 }
 
 void loop() {
     // 개발 중 수신 테스트용 (필요 시 LgAc::enableReceiver(true) 호출)
     LgAc::handleReceiver();
     Mqtt::loop();
+    Schedule::loop();
+    RoomSensor::loop();
     delay(1);
 }

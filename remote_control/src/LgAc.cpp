@@ -20,6 +20,7 @@ IRLgAc  lgAc(PIN_IR_TX);
 State   currentState{
     .power        = false,
     .mode         = Mode::COOL,
+    .fan          = Fan::AUTO,
     .temp         = LG_AC_TEMP_DEFAULT,
     .lastUpdatedAt = 0
 };
@@ -39,6 +40,13 @@ void sendCurrentState() {
         case Mode::DRY:  lgAc.setMode(kLgAcDry);  break;
         case Mode::FAN:  lgAc.setMode(kLgAcFan);  break;
         case Mode::AUTO: lgAc.setMode(kLgAcAuto); break;
+    }
+
+    switch (currentState.fan) {
+        case Fan::WEAK:   lgAc.setFan(kLgAcFanLow);    break;
+        case Fan::MEDIUM: lgAc.setFan(kLgAcFanMedium); break;
+        case Fan::STRONG: lgAc.setFan(kLgAcFanMax);    break;
+        case Fan::AUTO:   lgAc.setFan(kLgAcFanAuto);   break;
     }
 
     // IRLgAc::send()'s repeat param is *additional* repeats after the first send.
@@ -92,6 +100,11 @@ void setTemp(uint8_t celsius) {
         celsius = LG_AC_TEMP_MAX;
     }
     currentState.temp = celsius;
+    sendCurrentState();
+}
+
+void setFan(Fan fan) {
+    currentState.fan = fan;
     sendCurrentState();
 }
 
