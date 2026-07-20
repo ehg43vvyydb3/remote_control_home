@@ -55,6 +55,8 @@ String statusJson() {
     doc["mode"]  = modeToString(st.mode);
     doc["fan"]   = fanToString(st.fan);
     doc["temp"]  = st.temp;
+    doc["swingV"] = st.swingV ? "on" : "off";  // 토글 방식이라 추정치 (실제 상태 읽기 불가)
+    doc["swingH"] = st.swingH ? "on" : "off";  // 토글 방식이라 추정치 (실제 상태 읽기 불가)
     doc["lastUpdatedAt"] = st.lastUpdatedAt;
 
     char buf[6];
@@ -198,6 +200,14 @@ String execute(const String& cmd) {
     if (cmd == "fan/auto") {
         LgAc::setFan(LgAc::Fan::AUTO);
         return okJson("fan_auto");
+    }
+    if (cmd == "swing/v/toggle") {
+        LgAc::toggleSwingV();
+        return okJson("swing_v_toggle");
+    }
+    if (cmd == "swing/h/toggle") {
+        LgAc::toggleSwingH();
+        return okJson("swing_h_toggle");
     }
     if (cmd.startsWith("sched/")) {
         return executeSchedule(cmd.substring(6));

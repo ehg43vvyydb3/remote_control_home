@@ -1,7 +1,6 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include <ESPAsyncWebServer.h>
-#include <LittleFS.h>
 #include <ESPmDNS.h>
 
 #include "Config.h"
@@ -86,6 +85,15 @@ void setupRoutes() {
         request->send(200, "application/json", Commands::execute("fan/auto"));
     });
 
+    // ----- Swing (상하/좌우바람) -----
+    server.on("/swing/v/toggle", HTTP_GET, [](AsyncWebServerRequest* request) {
+        request->send(200, "application/json", Commands::execute("swing/v/toggle"));
+    });
+
+    server.on("/swing/h/toggle", HTTP_GET, [](AsyncWebServerRequest* request) {
+        request->send(200, "application/json", Commands::execute("swing/h/toggle"));
+    });
+
     // ----- Temperature -----
     server.on("/temp/*", HTTP_GET, [](AsyncWebServerRequest* request) {
         String url = request->url();
@@ -111,15 +119,6 @@ void setupRoutes() {
         request->send(200, "application/json", Commands::statusJson());
     });
 
-    // ----- Web UI (LittleFS) -----
-    server.on("/", HTTP_GET, [](AsyncWebServerRequest* request) {
-        if (LittleFS.exists("/index.html")) {
-            request->send(LittleFS, "/index.html", String(), false);
-        } else {
-            request->send(404, "text/plain", "index.html not found in LittleFS");
-        }
-    });
-
     server.onNotFound([](AsyncWebServerRequest* request) {
         request->send(404, "application/json", R"({"error":"not found"})");
     });
@@ -134,12 +133,6 @@ void setup() {
     delay(100);
 
     Serial.println("\n[ESP32-S3] LG AC Remote starting...");
-
-    if (!LittleFS.begin(true)) {
-        Serial.println("[LittleFS] Mount failed, formatting...");
-        LittleFS.format();
-        LittleFS.begin(true);
-    }
 
     // Bring-up phase: capture the stock remote's IR signal over Serial (plan.md 5장).
     // Flip back to false once LG/LG2 decoding is confirmed and normal control resumes.

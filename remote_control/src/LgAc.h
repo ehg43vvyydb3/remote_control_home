@@ -29,6 +29,11 @@ struct State {
     Mode  mode;
     Fan   fan;
     uint8_t temp;
+    // 상하/좌우바람(SwingV/SwingH)은 실측 결과 둘 다 토글 방식(상태를 직접
+    // 지정 불가)이라, 이 값들은 우리가 토글을 보낸 횟수 기반의 "추정치"일 뿐
+    // 실제 에어컨 상태를 읽어온 것이 아니다 (적외선은 단방향).
+    bool  swingV;
+    bool  swingH;
     unsigned long lastUpdatedAt;
 };
 
@@ -39,6 +44,8 @@ void powerOff();
 void setMode(Mode mode);
 void setTemp(uint8_t celsius);
 void setFan(Fan fan);
+void toggleSwingV();
+void toggleSwingH();
 
 const State& getState();
 

@@ -14,14 +14,27 @@ namespace LgAc {
 
 namespace {
 
+// 6711A20070P 리모컨의 좌우바람 버튼 실측 raw 코드 (2026-07-20 캡처).
+// 0x8813 상위 시그니처는 라이브러리의 SwingV 계열과 같지만, position 필드가
+// 라이브러리가 아는 kLgAcSwingH*/kLgAcSwingV* 어떤 상수와도 안 맞는 이 리모컨
+// 고유 값이라 상수 대신 실측값을 그대로 재전송한다. (사용자 확인: "좌우 스윙일거야")
+constexpr uint32_t kLgAcSwingHToggleRaw = 0x8813004;
+
 IRrecv  irrecv(PIN_IR_RX, 1024, 50, true);  // 50us timeout (LG 프로토콜용)
 IRLgAc  lgAc(PIN_IR_TX);
+IRLgAc  lgAcDecoder(PIN_IR_TX);  // RX로 캡처한 신호 해석 전용 (송신 안 함)
+// 스윙 토글 raw 코드 전송 전용. lgAc와 분리해두지 않으면 setRaw()가 lgAc의
+// power/mode/temp/fan 상태 비트를 통째로 덮어써서, 다음 전원/모드 명령이 깨진
+// 잔여 비트와 섞여 나간다 (2026-07-20 실측: 스윙 토글 이후 전원 ON이 안 먹던 원인).
+IRLgAc  lgAcSwing(PIN_IR_TX);
 
 State   currentState{
     .power        = false,
     .mode         = Mode::COOL,
     .fan          = Fan::AUTO,
     .temp         = LG_AC_TEMP_DEFAULT,
+    .swingV       = false,
+    .swingH       = false,
     .lastUpdatedAt = 0
 };
 
@@ -43,7 +56,9 @@ void sendCurrentState() {
     }
 
     switch (currentState.fan) {
-        case Fan::WEAK:   lgAc.setFan(kLgAcFanLow);    break;
+        // 실제 리모컨 캡처 결과 "약"의 raw 값은 kLgAcFanLow(1)가 아니라
+        // kLgAcFanLowest(0)였다 (2026-07-20 실측, 6711A20070P 리모컨).
+        case Fan::WEAK:   lgAc.setFan(kLgAcFanLowest); break;
         case Fan::MEDIUM: lgAc.setFan(kLgAcFanMedium); break;
         case Fan::STRONG: lgAc.setFan(kLgAcFanMax);    break;
         case Fan::AUTO:   lgAc.setFan(kLgAcFanAuto);   break;
@@ -66,6 +81,8 @@ void sendCurrentState() {
 void begin() {
     lgAc.begin();
     lgAc.calibrate();
+    lgAcSwing.begin();
+    lgAcSwing.calibrate();
 
     if (receiverEnabled) {
         irrecv.setUnknownThreshold(12);
@@ -108,6 +125,32 @@ void setFan(Fan fan) {
     sendCurrentState();
 }
 
+void toggleSwingV() {
+    // 6711A20070P 리모컨의 상하바람 버튼은 상태 지정형이 아니라 토글형이다
+    // (2026-07-20 실측: kLgAcSwingVToggle과 정확히 일치하는 raw 코드 확인).
+    // 그래서 목표 각도를 직접 보낼 수 없고, 매번 토글 신호만 반복 전송한다.
+    lgAcSwing.setRaw(kLgAcSwingVToggle, decode_type_t::LG);
+    lgAcSwing.send(IR_REPEAT - 1);
+
+    currentState.swingV = !currentState.swingV;
+    refreshStateTimestamp();
+
+    Serial.printf("[LgAc] Sent SwingV toggle (estimated swingV=%s)\n",
+                  currentState.swingV ? "on" : "off");
+}
+
+void toggleSwingH() {
+    // SwingV와 마찬가지로 토글형 버튼 (kLgAcSwingHToggleRaw 정의부 설명 참고).
+    lgAcSwing.setRaw(kLgAcSwingHToggleRaw, decode_type_t::LG);
+    lgAcSwing.send(IR_REPEAT - 1);
+
+    currentState.swingH = !currentState.swingH;
+    refreshStateTimestamp();
+
+    Serial.printf("[LgAc] Sent SwingH toggle (estimated swingH=%s)\n",
+                  currentState.swingH ? "on" : "off");
+}
+
 const State& getState() {
     return currentState;
 }
@@ -123,17 +166,40 @@ void handleReceiver() {
 
     decode_results results;
     if (irrecv.decode(&results)) {
-        Serial.printf("[LgAc::RX] decode_type=%d bits=%d ",
-                      results.decode_type, results.bits);
-        Serial.print("value=");
-        Serial.println(results.value, HEX);
+        Serial.println("---- [LgAc::RX] ----");
+        Serial.printf("protocol=%s bits=%d value=0x%llX\n",
+                      typeToString(results.decode_type).c_str(),
+                      results.bits, results.value);
 
         if (results.decode_type == decode_type_t::LG ||
             results.decode_type == decode_type_t::LG2) {
-            Serial.println("[LgAc::RX] LG/LG2 프로토콜로 디코딩됨");
+            const uint32_t code = static_cast<uint32_t>(results.value);
+            lgAcDecoder.setRaw(code, results.decode_type);
+
+            Serial.printf("checksum_valid=%s\n",
+                          IRLgAc::validChecksum(code) ? "yes" : "no");
+            Serial.println(lgAcDecoder.toString());
+
+            if (lgAcDecoder.isOffCommand()) {
+                Serial.println("=> OFF 커맨드");
+            } else if (lgAcDecoder.isLightToggle()) {
+                Serial.println("=> LIGHT 토글");
+            } else if (lgAcDecoder.isSwing()) {
+                Serial.printf(
+                    "=> SWING 신호: isSwingV=%d isSwingH=%d isVaneSwingV=%d isSwingVToggle=%d\n",
+                    lgAcDecoder.isSwingV(), lgAcDecoder.isSwingH(),
+                    lgAcDecoder.isVaneSwingV(), lgAcDecoder.isSwingVToggle());
+            } else {
+                Serial.printf(
+                    "=> 일반 상태: power=%d mode=%d temp=%d fan=%d\n",
+                    lgAcDecoder.getPower(), lgAcDecoder.getMode(),
+                    lgAcDecoder.getTemp(), lgAcDecoder.getFan());
+            }
         } else {
-            Serial.println("[LgAc::RX] UNKNOWN");
-            Serial.print("rawData: ");
+            Serial.println("UNKNOWN 프로토콜, raw timing 기록:");
+            Serial.print("rawData (");
+            Serial.print(results.rawlen - 1);
+            Serial.print("): ");
             for (uint16_t i = 1; i < results.rawlen; ++i) {
                 Serial.print(results.rawbuf[i] * RAWTICK);
                 if (i + 1 < results.rawlen) {
