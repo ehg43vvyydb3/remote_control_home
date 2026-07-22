@@ -1,6 +1,7 @@
 #include "Schedule.h"
 #include "Config.h"
 #include "LgAc.h"
+#include "RoomSensor.h"
 
 #include <Preferences.h>
 #include <time.h>
@@ -14,6 +15,8 @@ Preferences prefs;
 DailyRule dailyOn{false, 0, 0};
 DailyRule dailyOff{false, 0, 0};
 TimerState timer{false, false, 0};
+AutoOnRule autoOn{false, 28};
+bool autoOnFired = false;  // 기준 온도 이상에서 한 번만 발동시키는 래치
 
 int lastFiredMinuteOn = -1;   // 같은 분에 중복 발동 방지 (day*1440+minute)
 int lastFiredMinuteOff = -1;
@@ -26,6 +29,8 @@ void save() {
     prefs.putBool("off_en", dailyOff.enabled);
     prefs.putUChar("off_h", dailyOff.hour);
     prefs.putUChar("off_m", dailyOff.minute);
+    prefs.putBool("aon_en", autoOn.enabled);
+    prefs.putUChar("aon_temp", autoOn.thresholdC);
 }
 
 void load() {
@@ -35,6 +40,8 @@ void load() {
     dailyOff.enabled = prefs.getBool("off_en", false);
     dailyOff.hour    = prefs.getUChar("off_h", 0);
     dailyOff.minute  = prefs.getUChar("off_m", 0);
+    autoOn.enabled   = prefs.getBool("aon_en", false);
+    autoOn.thresholdC = prefs.getUChar("aon_temp", 28);
 }
 
 void checkDaily(const struct tm& now) {
@@ -73,6 +80,29 @@ void checkTimer() {
     }
 }
 
+void checkAutoOn() {
+    if (!autoOn.enabled) {
+        autoOnFired = false;  // 비활성화 중엔 래치도 초기화해둔다
+        return;
+    }
+    const auto& room = RoomSensor::get();
+    if (!room.valid) {
+        return;
+    }
+    if (room.tempC >= autoOn.thresholdC) {
+        if (!autoOnFired) {
+            autoOnFired = true;
+            Serial.printf("[Schedule] Auto-on fired (room %.1fC >= %dC)\n",
+                          room.tempC, autoOn.thresholdC);
+            // 모드가 자동/제습/송풍으로 남아있으면 안 시원해질 수 있어 냉방 강제.
+            LgAc::setMode(LgAc::Mode::COOL);
+            LgAc::powerOn();
+        }
+    } else {
+        autoOnFired = false;  // 기준 밑으로 내려가면 재무장
+    }
+}
+
 } // namespace
 
 void begin() {
@@ -90,6 +120,7 @@ void loop() {
     lastCheckMillis = nowMs;
 
     checkTimer();
+    checkAutoOn();
 
     struct tm now;
     if (getLocalTime(&now, 0)) {
@@ -143,6 +174,26 @@ bool startTimer(bool powerNow, uint16_t minutes) {
     Serial.printf("[Schedule] Timer started: power %s now, %s in %u min\n",
                   powerNow ? "ON" : "OFF", powerNow ? "OFF" : "ON", minutes);
     return true;
+}
+
+bool setAutoOn(uint8_t thresholdC) {
+    if (thresholdC < 10 || thresholdC > 45) {
+        return false;
+    }
+    autoOn = {true, thresholdC};
+    autoOnFired = false;
+    save();
+    return true;
+}
+
+void clearAutoOn() {
+    autoOn.enabled = false;
+    autoOnFired = false;
+    save();
+}
+
+const AutoOnRule& getAutoOn() {
+    return autoOn;
 }
 
 void cancelTimer() {

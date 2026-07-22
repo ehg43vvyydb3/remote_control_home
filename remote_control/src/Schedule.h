@@ -22,6 +22,11 @@ struct TimerState {
     unsigned long endAtMillis;
 };
 
+struct AutoOnRule {
+    bool enabled;
+    uint8_t thresholdC;  // 실내 온도가 이 값 이상이면 자동으로 켠다
+};
+
 void begin();
 void loop();  // 매 loop()에서 호출 (1초 단위 내부 폴링)
 
@@ -35,6 +40,12 @@ bool startTimer(bool powerNow, uint16_t minutes);
 void cancelTimer();
 const TimerState& getTimer();
 uint32_t timerRemainingSec();
+
+// 실내온도 기준 자동 켜기: RoomSensor 값이 thresholdC 이상으로 올라가면 냉방으로
+// 자동 전원 ON (다시 기준 밑으로 내려가야 재무장, 그 사이엔 반복 발동 안 함).
+bool setAutoOn(uint8_t thresholdC);
+void clearAutoOn();
+const AutoOnRule& getAutoOn();
 
 bool timeSynced();
 

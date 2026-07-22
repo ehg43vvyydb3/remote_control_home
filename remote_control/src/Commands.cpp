@@ -74,6 +74,10 @@ String statusJson() {
         doc["timerEndsIn"] = Schedule::timerRemainingSec();
         doc["timerAction"] = Schedule::getTimer().turnOnAtEnd ? "on" : "off";
     }
+    const auto& autoOn = Schedule::getAutoOn();
+    if (autoOn.enabled) {
+        doc["autoOnTemp"] = autoOn.thresholdC;
+    }
     doc["timeSynced"] = Schedule::timeSynced();
 
     const auto& room = RoomSensor::get();
@@ -142,6 +146,19 @@ String executeTimer(const String& rest) {
         return errJson("invalid minutes (1-1440)");
     }
     return okJson(("timer_" + type + "_started").c_str());
+}
+
+String executeAutoOn(const String& rest) {
+    // rest: "{temp}" | "clear"
+    if (rest == "clear") {
+        Schedule::clearAutoOn();
+        return okJson("autoon_clear");
+    }
+    uint8_t threshold = static_cast<uint8_t>(rest.toInt());
+    if (threshold == 0 || !Schedule::setAutoOn(threshold)) {
+        return errJson("invalid temperature, use autoon/28 (10-45)");
+    }
+    return okJson("autoon_set");
 }
 
 } // namespace
@@ -214,6 +231,9 @@ String execute(const String& cmd) {
     }
     if (cmd.startsWith("timer/")) {
         return executeTimer(cmd.substring(6));
+    }
+    if (cmd.startsWith("autoon/")) {
+        return executeAutoOn(cmd.substring(7));
     }
     if (cmd == "status") {
         return statusJson();

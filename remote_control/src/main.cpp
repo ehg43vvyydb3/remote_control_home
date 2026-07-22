@@ -103,9 +103,10 @@ void setupRoutes() {
         request->send(response.indexOf("\"error\"") == -1 ? 200 : 400, "application/json", response);
     });
 
-    // ----- Schedule & Timer -----
-    // /sched/on/07:00, /sched/off/clear, /timer/on/30, /timer/cancel 등
-    // URL 경로에서 맨 앞 '/'만 뗀 것이 그대로 Commands 명령 형식이다.
+    // ----- Schedule & Timer & Auto-on -----
+    // /sched/on/07:00, /sched/off/clear, /timer/on/30, /timer/cancel,
+    // /autoon/28, /autoon/clear 등. URL 경로에서 맨 앞 '/'만 뗀 것이 그대로
+    // Commands 명령 형식이다.
     auto passThrough = [](AsyncWebServerRequest* request) {
         String cmd = request->url().substring(1);
         String response = Commands::execute(cmd);
@@ -113,6 +114,7 @@ void setupRoutes() {
     };
     server.on("/sched/*", HTTP_GET, passThrough);
     server.on("/timer/*", HTTP_GET, passThrough);
+    server.on("/autoon/*", HTTP_GET, passThrough);
 
     // ----- Status -----
     server.on("/status", HTTP_GET, [](AsyncWebServerRequest* request) {

@@ -117,6 +117,10 @@ void setTemp(uint8_t celsius) {
         celsius = LG_AC_TEMP_MAX;
     }
     currentState.temp = celsius;
+    // 모드가 자동/제습/송풍으로 남아있으면 온도를 세게 잡아도 실제로 안 시원해질
+    // 수 있어서(2026-07-22 실측: 자동 모드에서 압축기 소극 가동), 온도를 직접
+    // 설정하면 항상 냉방으로 강제한다.
+    currentState.mode = Mode::COOL;
     sendCurrentState();
 }
 

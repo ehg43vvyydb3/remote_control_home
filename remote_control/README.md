@@ -43,6 +43,9 @@ remote_control/
 | GET | `/temp/{value}` | 온도 설정 (예: `/temp/24`) |
 | GET | `/swing/v/toggle` | 상하바람 토글 |
 | GET | `/swing/h/toggle` | 좌우바람 토글 |
+| GET | `/sched/{on\|off}/{HH:MM\|clear}` | 매일 반복 스케줄 |
+| GET | `/timer/{on\|off}/{minutes}`, `/timer/cancel` | 지속시간 타이머 |
+| GET | `/autoon/{tempC\|clear}` | 실내온도가 tempC 이상이면 냉방으로 자동 전원 ON |
 | GET | `/status` | 마지막 상태 JSON |
 
 같은 명령 문자열(`power/on`, `swing/v/toggle` 등)을 MQTT 명령 토픽으로 발행해도 동일하게
