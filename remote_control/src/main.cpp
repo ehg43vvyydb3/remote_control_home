@@ -20,7 +20,7 @@ namespace {
 AsyncWebServer server(HTTP_PORT);
 
 void setupWiFi() {
-    Serial.print("[WiFi] Connecting");
+    Serial.printf("[WiFi] SSID=\"%s\" connecting", WIFI_SSID);
     WiFi.mode(WIFI_STA);
     WiFi.setHostname(HOSTNAME);
     WiFi.begin(WIFI_SSID, WIFI_PASS);
@@ -29,14 +29,18 @@ void setupWiFi() {
     while (WiFi.status() != WL_CONNECTED && attempts < 40) {
         delay(500);
         Serial.print(".");
+        if (attempts % 10 == 9) {
+            Serial.printf("[status=%d]", WiFi.status());
+        }
         ++attempts;
     }
 
     if (WiFi.status() == WL_CONNECTED) {
         Serial.println();
-        Serial.printf("[WiFi] Connected, IP: %s\n", WiFi.localIP().toString().c_str());
+        Serial.printf("[WiFi] Connected, IP: %s, RSSI: %d\n",
+                      WiFi.localIP().toString().c_str(), WiFi.RSSI());
     } else {
-        Serial.println("[WiFi] Failed to connect. Rebooting...");
+        Serial.printf("\n[WiFi] Failed to connect, final status=%d. Rebooting...\n", WiFi.status());
         ESP.restart();
     }
 }
@@ -134,11 +138,11 @@ void setup() {
     // so it must boot even when no serial monitor is ever attached.
     delay(100);
 
-    Serial.println("\n[ESP32-S3] LG AC Remote starting...");
+    Serial.printf("\n[%s] LG AC Remote starting...\n", HOSTNAME);
 
-    // Bring-up phase: capture the stock remote's IR signal over Serial (plan.md 5장).
-    // Flip back to false once LG/LG2 decoding is confirmed and normal control resumes.
-    LgAc::enableReceiver(true);
+    // 거실(HAS_IR_RX=true)만 수신 모듈이 있음 - 학습/캡처/디버깅용으로 계속 켜둔다.
+    // 안방(HAS_IR_RX=false)은 수신 모듈 자체가 배선 안 돼 있어서 항상 꺼둔다.
+    LgAc::enableReceiver(HAS_IR_RX);
     LgAc::begin();
     setupWiFi();
 
