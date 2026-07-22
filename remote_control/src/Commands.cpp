@@ -74,10 +74,31 @@ String statusJson() {
         doc["timerEndsIn"] = Schedule::timerRemainingSec();
         doc["timerAction"] = Schedule::getTimer().turnOnAtEnd ? "on" : "off";
     }
-    const auto& autoOn = Schedule::getAutoOn();
-    if (autoOn.enabled) {
-        doc["autoOnTemp"] = autoOn.thresholdC;
+
+    JsonArray rulesArr = doc["rules"].to<JsonArray>();
+    for (uint8_t i = 0; i < Schedule::MAX_RULES; ++i) {
+        const Schedule::Rule* r = Schedule::getRule(i);
+        if (!r) {
+            continue;
+        }
+        JsonObject o = rulesArr.add<JsonObject>();
+        o["id"] = i;
+        o["action"] = r->action ? "on" : "off";
+        if (r->useTemp) {
+            o["tempDir"] = r->tempAbove ? "ge" : "le";
+            o["temp"] = r->tempThresholdC;
+        }
+        if (r->useTime) {
+            char tbuf[12];
+            snprintf(tbuf, sizeof(tbuf), "%02d:%02d-%02d:%02d",
+                     r->startHour, r->startMinute, r->endHour, r->endMinute);
+            o["time"] = tbuf;
+        }
+        if (r->useTemp && r->useTime) {
+            o["logic"] = r->useAnd ? "and" : "or";
+        }
     }
+
     doc["timeSynced"] = Schedule::timeSynced();
 
     const auto& room = RoomSensor::get();
@@ -148,17 +169,159 @@ String executeTimer(const String& rest) {
     return okJson(("timer_" + type + "_started").c_str());
 }
 
-String executeAutoOn(const String& rest) {
-    // rest: "{temp}" | "clear"
-    if (rest == "clear") {
-        Schedule::clearAutoOn();
-        return okJson("autoon_clear");
+// tempCond: "off" | "ge:{temp}" | "le:{temp}"
+bool parseTempCond(const String& s, bool& useTemp, bool& tempAbove, uint8_t& thresholdC) {
+    if (s == "off") {
+        useTemp = false;
+        return true;
     }
-    uint8_t threshold = static_cast<uint8_t>(rest.toInt());
-    if (threshold == 0 || !Schedule::setAutoOn(threshold)) {
-        return errJson("invalid temperature, use autoon/28 (10-45)");
+    int colon = s.indexOf(':');
+    if (colon == -1) {
+        return false;
     }
-    return okJson("autoon_set");
+    String dir = s.substring(0, colon);
+    if (dir == "ge") {
+        tempAbove = true;
+    } else if (dir == "le") {
+        tempAbove = false;
+    } else {
+        return false;
+    }
+    thresholdC = static_cast<uint8_t>(s.substring(colon + 1).toInt());
+    if (thresholdC == 0) {
+        return false;
+    }
+    useTemp = true;
+    return true;
+}
+
+// timeCond: "off" | "{HH:MM}-{HH:MM}"
+bool parseTimeCond(const String& s, bool& useTime,
+                    uint8_t& startHour, uint8_t& startMinute,
+                    uint8_t& endHour, uint8_t& endMinute) {
+    if (s == "off") {
+        useTime = false;
+        return true;
+    }
+    int dash = s.indexOf('-');
+    if (dash == -1) {
+        return false;
+    }
+    if (!parseHhMm(s.substring(0, dash), startHour, startMinute) ||
+        !parseHhMm(s.substring(dash + 1), endHour, endMinute)) {
+        return false;
+    }
+    useTime = true;
+    return true;
+}
+
+// rest 형식:
+//   "add/{on|off}/{tempCond}/{timeCond}/{and|or}"
+//   "edit/{id}/{on|off}/{tempCond}/{timeCond}/{and|or}"
+//   "remove/{id}"
+// tempCond: "off" | "ge:28" | "le:22"   /   timeCond: "off" | "22:00-06:00"
+String executeRule(const String& rest) {
+    const char* usage = "usage: rule/add/on/ge:28/off/and or rule/add/on/off/22:00-06:00/and";
+
+    int slash1 = rest.indexOf('/');
+    String verb = (slash1 == -1) ? rest : rest.substring(0, slash1);
+    String rem = (slash1 == -1) ? String() : rest.substring(slash1 + 1);
+
+    if (verb == "remove") {
+        uint8_t id = static_cast<uint8_t>(rem.toInt());
+        if (!Schedule::removeRule(id)) {
+            return errJson("invalid rule id");
+        }
+        return okJson("rule_remove");
+    }
+
+    bool isEdit = (verb == "edit");
+    if (verb != "add" && !isEdit) {
+        return errJson(usage);
+    }
+
+    uint8_t id = 0;
+    if (isEdit) {
+        int s = rem.indexOf('/');
+        if (s == -1) {
+            return errJson(usage);
+        }
+        id = static_cast<uint8_t>(rem.substring(0, s).toInt());
+        rem = rem.substring(s + 1);
+    }
+
+    // rem: "{on|off}/{tempCond}/{timeCond}/{and|or}"
+    int p1 = rem.indexOf('/');
+    if (p1 == -1) {
+        return errJson(usage);
+    }
+    String actionStr = rem.substring(0, p1);
+    String after1 = rem.substring(p1 + 1);
+
+    int p2 = after1.indexOf('/');
+    if (p2 == -1) {
+        return errJson(usage);
+    }
+    String tempStr = after1.substring(0, p2);
+    String after2 = after1.substring(p2 + 1);
+
+    int p3 = after2.indexOf('/');
+    if (p3 == -1) {
+        return errJson(usage);
+    }
+    String timeStr = after2.substring(0, p3);
+    String logicStr = after2.substring(p3 + 1);
+
+    bool action;
+    if (actionStr == "on") {
+        action = true;
+    } else if (actionStr == "off") {
+        action = false;
+    } else {
+        return errJson("action must be 'on' or 'off'");
+    }
+
+    bool useTemp = false, tempAbove = false;
+    uint8_t tempThresholdC = 0;
+    if (!parseTempCond(tempStr, useTemp, tempAbove, tempThresholdC)) {
+        return errJson("invalid temp condition, use ge:28 / le:22 / off");
+    }
+
+    bool useTime = false;
+    uint8_t startHour = 0, startMinute = 0, endHour = 0, endMinute = 0;
+    if (!parseTimeCond(timeStr, useTime, startHour, startMinute, endHour, endMinute)) {
+        return errJson("invalid time condition, use HH:MM-HH:MM or off");
+    }
+
+    bool useAnd;
+    if (logicStr == "and") {
+        useAnd = true;
+    } else if (logicStr == "or") {
+        useAnd = false;
+    } else {
+        return errJson("logic must be 'and' or 'or'");
+    }
+
+    if (isEdit) {
+        if (!Schedule::editRule(id, action, useTemp, tempAbove, tempThresholdC,
+                                 useTime, startHour, startMinute, endHour, endMinute, useAnd)) {
+            return errJson("invalid rule id or parameters");
+        }
+        return okJson("rule_edit");
+    }
+
+    int newId = Schedule::addRule(action, useTemp, tempAbove, tempThresholdC,
+                                   useTime, startHour, startMinute, endHour, endMinute, useAnd);
+    if (newId < 0) {
+        return errJson("rule slots full (max 8) or invalid parameters");
+    }
+    String out;
+    JsonDocument doc;
+    doc["result"] = "ok";
+    doc["action"] = "rule_add";
+    doc["id"] = newId;
+    serializeJson(doc, out);
+    return out;
 }
 
 } // namespace
@@ -232,8 +395,8 @@ String execute(const String& cmd) {
     if (cmd.startsWith("timer/")) {
         return executeTimer(cmd.substring(6));
     }
-    if (cmd.startsWith("autoon/")) {
-        return executeAutoOn(cmd.substring(7));
+    if (cmd.startsWith("rule/")) {
+        return executeRule(cmd.substring(5));
     }
     if (cmd == "status") {
         return statusJson();

@@ -15,22 +15,25 @@ Preferences prefs;
 DailyRule dailyOn{false, 0, 0};
 DailyRule dailyOff{false, 0, 0};
 TimerState timer{false, false, 0};
-AutoOnRule autoOn{false, 28};
-bool autoOnFired = false;  // 기준 온도 이상에서 한 번만 발동시키는 래치
+
+Rule rules[MAX_RULES];
+bool ruleFired[MAX_RULES] = {false};  // 조건이 참인 동안 한 번만 발동시키는 래치 (재부팅 시 소멸, 저장 안 함)
 
 int lastFiredMinuteOn = -1;   // 같은 분에 중복 발동 방지 (day*1440+minute)
 int lastFiredMinuteOff = -1;
 unsigned long lastCheckMillis = 0;
 
-void save() {
+void saveDaily() {
     prefs.putBool("on_en", dailyOn.enabled);
     prefs.putUChar("on_h", dailyOn.hour);
     prefs.putUChar("on_m", dailyOn.minute);
     prefs.putBool("off_en", dailyOff.enabled);
     prefs.putUChar("off_h", dailyOff.hour);
     prefs.putUChar("off_m", dailyOff.minute);
-    prefs.putBool("aon_en", autoOn.enabled);
-    prefs.putUChar("aon_temp", autoOn.thresholdC);
+}
+
+void saveRules() {
+    prefs.putBytes("rules", rules, sizeof(rules));
 }
 
 void load() {
@@ -40,8 +43,13 @@ void load() {
     dailyOff.enabled = prefs.getBool("off_en", false);
     dailyOff.hour    = prefs.getUChar("off_h", 0);
     dailyOff.minute  = prefs.getUChar("off_m", 0);
-    autoOn.enabled   = prefs.getBool("aon_en", false);
-    autoOn.thresholdC = prefs.getUChar("aon_temp", 28);
+
+    for (auto& r : rules) {
+        r.valid = false;
+    }
+    if (prefs.getBytesLength("rules") == sizeof(rules)) {
+        prefs.getBytes("rules", rules, sizeof(rules));
+    }
 }
 
 void checkDaily(const struct tm& now) {
@@ -80,27 +88,74 @@ void checkTimer() {
     }
 }
 
-void checkAutoOn() {
-    if (!autoOn.enabled) {
-        autoOnFired = false;  // 비활성화 중엔 래치도 초기화해둔다
-        return;
+// 시간대(HH:MM~HH:MM) 안에 지금 시각이 포함되는지. end가 start보다 이르면 자정을
+// 넘기는 구간으로 취급한다(예: 22:00-06:00).
+bool inTimeWindow(int nowHour, int nowMinute,
+                   uint8_t startHour, uint8_t startMinute,
+                   uint8_t endHour, uint8_t endMinute) {
+    int nowMin = nowHour * 60 + nowMinute;
+    int startMin = startHour * 60 + startMinute;
+    int endMin = endHour * 60 + endMinute;
+    if (startMin <= endMin) {
+        return nowMin >= startMin && nowMin < endMin;
     }
+    return nowMin >= startMin || nowMin < endMin;
+}
+
+void checkRules(bool timeKnown, const struct tm& now) {
     const auto& room = RoomSensor::get();
-    if (!room.valid) {
-        return;
-    }
-    if (room.tempC >= autoOn.thresholdC) {
-        if (!autoOnFired) {
-            autoOnFired = true;
-            Serial.printf("[Schedule] Auto-on fired (room %.1fC >= %dC)\n",
-                          room.tempC, autoOn.thresholdC);
-            // 모드가 자동/제습/송풍으로 남아있으면 안 시원해질 수 있어 냉방 강제.
-            LgAc::setMode(LgAc::Mode::COOL);
-            LgAc::powerOn();
+    for (uint8_t i = 0; i < MAX_RULES; ++i) {
+        const Rule& r = rules[i];
+        if (!r.valid) {
+            ruleFired[i] = false;
+            continue;
         }
-    } else {
-        autoOnFired = false;  // 기준 밑으로 내려가면 재무장
+
+        bool tempCond = r.useTemp && room.valid &&
+            (r.tempAbove ? (room.tempC >= r.tempThresholdC) : (room.tempC <= r.tempThresholdC));
+        bool timeCond = r.useTime && timeKnown &&
+            inTimeWindow(now.tm_hour, now.tm_min, r.startHour, r.startMinute, r.endHour, r.endMinute);
+
+        bool conditionMet;
+        if (r.useTemp && r.useTime) {
+            conditionMet = r.useAnd ? (tempCond && timeCond) : (tempCond || timeCond);
+        } else if (r.useTemp) {
+            conditionMet = tempCond;
+        } else {
+            conditionMet = timeCond;  // useTime뿐이거나(정상) 둘 다 꺼져있으면(비정상, validate에서 막힘) false
+        }
+
+        if (conditionMet) {
+            if (!ruleFired[i]) {
+                ruleFired[i] = true;
+                Serial.printf("[Schedule] Rule %u fired -> power %s\n", i, r.action ? "ON" : "OFF");
+                if (r.action) {
+                    // 모드가 자동/제습/송풍으로 남아있으면 안 시원해질 수 있어 냉방 강제.
+                    LgAc::setMode(LgAc::Mode::COOL);
+                    LgAc::powerOn();
+                } else {
+                    LgAc::powerOff();
+                }
+            }
+        } else {
+            ruleFired[i] = false;  // 조건이 거짓이 되면 재무장
+        }
     }
+}
+
+bool validateRuleParams(bool useTemp, uint8_t tempThresholdC,
+                         bool useTime, uint8_t startHour, uint8_t startMinute,
+                         uint8_t endHour, uint8_t endMinute) {
+    if (!useTemp && !useTime) {
+        return false;  // 조건이 하나도 없으면 절대 발동 안 하는 무의미한 규칙
+    }
+    if (useTemp && (tempThresholdC < 10 || tempThresholdC > 45)) {
+        return false;
+    }
+    if (useTime && (startHour > 23 || startMinute > 59 || endHour > 23 || endMinute > 59)) {
+        return false;
+    }
+    return true;
 }
 
 } // namespace
@@ -120,10 +175,11 @@ void loop() {
     lastCheckMillis = nowMs;
 
     checkTimer();
-    checkAutoOn();
 
     struct tm now;
-    if (getLocalTime(&now, 0)) {
+    bool timeKnown = getLocalTime(&now, 0);
+    checkRules(timeKnown, now);
+    if (timeKnown) {
         checkDaily(now);
     }
 }
@@ -139,7 +195,7 @@ bool setDaily(const String& type, uint8_t hour, uint8_t minute) {
     } else {
         return false;
     }
-    save();
+    saveDaily();
     return true;
 }
 
@@ -151,7 +207,7 @@ bool clearDaily(const String& type) {
     } else {
         return false;
     }
-    save();
+    saveDaily();
     return true;
 }
 
@@ -176,26 +232,6 @@ bool startTimer(bool powerNow, uint16_t minutes) {
     return true;
 }
 
-bool setAutoOn(uint8_t thresholdC) {
-    if (thresholdC < 10 || thresholdC > 45) {
-        return false;
-    }
-    autoOn = {true, thresholdC};
-    autoOnFired = false;
-    save();
-    return true;
-}
-
-void clearAutoOn() {
-    autoOn.enabled = false;
-    autoOnFired = false;
-    save();
-}
-
-const AutoOnRule& getAutoOn() {
-    return autoOn;
-}
-
 void cancelTimer() {
     timer.active = false;
     Serial.println("[Schedule] Timer cancelled");
@@ -211,6 +247,57 @@ uint32_t timerRemainingSec() {
     }
     long diff = (long)(timer.endAtMillis - millis());
     return diff > 0 ? diff / 1000 : 0;
+}
+
+int addRule(bool action, bool useTemp, bool tempAbove, uint8_t tempThresholdC,
+            bool useTime, uint8_t startHour, uint8_t startMinute,
+            uint8_t endHour, uint8_t endMinute, bool useAnd) {
+    if (!validateRuleParams(useTemp, tempThresholdC, useTime, startHour, startMinute, endHour, endMinute)) {
+        return -1;
+    }
+    for (uint8_t i = 0; i < MAX_RULES; ++i) {
+        if (!rules[i].valid) {
+            rules[i] = {true, action, useTemp, tempAbove, tempThresholdC,
+                        useTime, startHour, startMinute, endHour, endMinute, useAnd};
+            ruleFired[i] = false;
+            saveRules();
+            return i;
+        }
+    }
+    return -1;  // 슬롯 가득 참
+}
+
+bool editRule(uint8_t id, bool action, bool useTemp, bool tempAbove, uint8_t tempThresholdC,
+              bool useTime, uint8_t startHour, uint8_t startMinute,
+              uint8_t endHour, uint8_t endMinute, bool useAnd) {
+    if (id >= MAX_RULES || !rules[id].valid) {
+        return false;
+    }
+    if (!validateRuleParams(useTemp, tempThresholdC, useTime, startHour, startMinute, endHour, endMinute)) {
+        return false;
+    }
+    rules[id] = {true, action, useTemp, tempAbove, tempThresholdC,
+                 useTime, startHour, startMinute, endHour, endMinute, useAnd};
+    ruleFired[id] = false;
+    saveRules();
+    return true;
+}
+
+bool removeRule(uint8_t id) {
+    if (id >= MAX_RULES || !rules[id].valid) {
+        return false;
+    }
+    rules[id].valid = false;
+    ruleFired[id] = false;
+    saveRules();
+    return true;
+}
+
+const Rule* getRule(uint8_t id) {
+    if (id >= MAX_RULES || !rules[id].valid) {
+        return nullptr;
+    }
+    return &rules[id];
 }
 
 bool timeSynced() {

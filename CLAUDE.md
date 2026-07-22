@@ -14,7 +14,6 @@ LG 휘센 에어컨(천장형, 디스플레이 없음)을 ESP32로 IR 제어하�
   **gitignore됨** — HiveMQ 자격증명이 하드코딩돼 있어서. `src/secrets.h`도 동일.
 - `bedroom_ide/` — 안방 펌웨어의 Arduino IDE용 사본 (gitignore됨). PlatformIO 원본을
   고치면 자동으로 안 따라가니 필요 시 수동 복사.
-- `pi_apps/` — 폐기된 구 Pi 프록시 (배포 안 함, 참고용)
 
 ## 하드웨어 (두 기기 공통 핀)
 
@@ -71,6 +70,10 @@ LG 휘센 에어컨(천장형, 디스플레이 없음)을 ESP32로 IR 제어하�
   paho-mqtt 스크립트 예시가 대화 이력에 있음 (자격증명은 `secrets.h` 참고).
 - 로컬 HTTP API(`http://esp32-ac.local/...`)는 curl 디버깅용으로 유지 중.
   명령 문자열은 HTTP 경로에서 앞 `/`만 뗀 것과 동일 (`Commands::execute()` 공용).
+- **PubSubClient 기본 패킷 버퍼는 256B.** status JSON에 규칙(`rules[]`) 등을 추가해
+  이 크기를 넘으면 `client.publish()`가 조용히 실패한다 (에러 없이 그냥 안 보냄, HTTP는
+  이 제한 없어서 영향 없음). `Mqtt::begin()`에서 `setBufferSize(1024)`로 여유있게
+  잡아둠 — status에 필드를 더 추가할 땐 이 한도도 같이 고려할 것 (2026-07-23 실측).
 
 ## 빌드/업로드
 
