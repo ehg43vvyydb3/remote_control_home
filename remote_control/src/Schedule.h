@@ -16,6 +16,7 @@ struct DailyRule {
     bool enabled;
     uint8_t hour;    // 0-23 (KST)
     uint8_t minute;  // 0-59
+    uint8_t tempC;   // 0=미설정(온도 변경 안 함). "on" 타입에서만 의미 있음.
 };
 
 struct TimerState {
@@ -38,13 +39,14 @@ struct Rule {
     bool useTime;
     uint8_t startHour, startMinute, endHour, endMinute;
     bool useAnd;               // true=AND, false=OR (useTemp && useTime일 때만 의미 있음)
+    uint8_t targetTempC;       // 0=미설정(온도 변경 안 함). action==true(켜기)일 때만 사용.
 };
 
 void begin();
 void loop();  // 매 loop()에서 호출 (1초 단위 내부 폴링)
 
-// 매일 반복 스케줄 (type: "on" | "off")
-bool setDaily(const String& type, uint8_t hour, uint8_t minute);
+// 매일 반복 스케줄 (type: "on" | "off"). tempC는 "on"에서만 의미 있음(0=온도 변경 안 함).
+bool setDaily(const String& type, uint8_t hour, uint8_t minute, uint8_t tempC = 0);
 bool clearDaily(const String& type);
 const DailyRule& getDaily(const String& type);
 
@@ -57,12 +59,13 @@ uint32_t timerRemainingSec();
 // 조건부 규칙(Rule): 여러 개를 동시에 등록해둘 수 있다(최대 MAX_RULES개).
 // addRule은 성공 시 새 규칙의 id(0..MAX_RULES-1)를, 슬롯이 가득 찼거나 파라미터가
 // 잘못됐으면 -1을 반환한다. useTemp/useTime 중 최소 하나는 true여야 한다.
+// targetTempC: action==true(켜기)일 때 같이 적용할 목표 온도 (0=온도 변경 안 함).
 int addRule(bool action, bool useTemp, bool tempAbove, uint8_t tempThresholdC,
             bool useTime, uint8_t startHour, uint8_t startMinute,
-            uint8_t endHour, uint8_t endMinute, bool useAnd);
+            uint8_t endHour, uint8_t endMinute, bool useAnd, uint8_t targetTempC = 0);
 bool editRule(uint8_t id, bool action, bool useTemp, bool tempAbove, uint8_t tempThresholdC,
               bool useTime, uint8_t startHour, uint8_t startMinute,
-              uint8_t endHour, uint8_t endMinute, bool useAnd);
+              uint8_t endHour, uint8_t endMinute, bool useAnd, uint8_t targetTempC = 0);
 bool removeRule(uint8_t id);
 // id가 범위를 벗어나거나 빈 슬롯이면 nullptr.
 const Rule* getRule(uint8_t id);

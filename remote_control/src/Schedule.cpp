@@ -12,8 +12,8 @@ namespace {
 
 Preferences prefs;
 
-DailyRule dailyOn{false, 0, 0};
-DailyRule dailyOff{false, 0, 0};
+DailyRule dailyOn{false, 0, 0, 0};
+DailyRule dailyOff{false, 0, 0, 0};
 TimerState timer{false, false, 0};
 
 Rule rules[MAX_RULES];
@@ -27,6 +27,7 @@ void saveDaily() {
     prefs.putBool("on_en", dailyOn.enabled);
     prefs.putUChar("on_h", dailyOn.hour);
     prefs.putUChar("on_m", dailyOn.minute);
+    prefs.putUChar("on_temp", dailyOn.tempC);
     prefs.putBool("off_en", dailyOff.enabled);
     prefs.putUChar("off_h", dailyOff.hour);
     prefs.putUChar("off_m", dailyOff.minute);
@@ -40,6 +41,7 @@ void load() {
     dailyOn.enabled = prefs.getBool("on_en", false);
     dailyOn.hour    = prefs.getUChar("on_h", 0);
     dailyOn.minute  = prefs.getUChar("on_m", 0);
+    dailyOn.tempC   = prefs.getUChar("on_temp", 0);
     dailyOff.enabled = prefs.getBool("off_en", false);
     dailyOff.hour    = prefs.getUChar("off_h", 0);
     dailyOff.minute  = prefs.getUChar("off_m", 0);
@@ -60,7 +62,12 @@ void checkDaily(const struct tm& now) {
         now.tm_hour == dailyOn.hour && now.tm_min == dailyOn.minute &&
         lastFiredMinuteOn != nowKey) {
         lastFiredMinuteOn = nowKey;
-        Serial.printf("[Schedule] Daily ON fired (%02d:%02d)\n", dailyOn.hour, dailyOn.minute);
+        if (dailyOn.tempC != 0) {
+            Serial.printf("[Schedule] Daily ON fired (%02d:%02d), temp=%d\n", dailyOn.hour, dailyOn.minute, dailyOn.tempC);
+            LgAc::setTemp(dailyOn.tempC);  // setTemp 내부에서 모드도 냉방으로 강제
+        } else {
+            Serial.printf("[Schedule] Daily ON fired (%02d:%02d)\n", dailyOn.hour, dailyOn.minute);
+        }
         LgAc::powerOn();
     }
 
@@ -130,8 +137,12 @@ void checkRules(bool timeKnown, const struct tm& now) {
                 ruleFired[i] = true;
                 Serial.printf("[Schedule] Rule %u fired -> power %s\n", i, r.action ? "ON" : "OFF");
                 if (r.action) {
-                    // 모드가 자동/제습/송풍으로 남아있으면 안 시원해질 수 있어 냉방 강제.
-                    LgAc::setMode(LgAc::Mode::COOL);
+                    if (r.targetTempC != 0) {
+                        LgAc::setTemp(r.targetTempC);  // setTemp 내부에서 모드도 냉방으로 강제
+                    } else {
+                        // 모드가 자동/제습/송풍으로 남아있으면 안 시원해질 수 있어 냉방 강제.
+                        LgAc::setMode(LgAc::Mode::COOL);
+                    }
                     LgAc::powerOn();
                 } else {
                     LgAc::powerOff();
@@ -145,7 +156,7 @@ void checkRules(bool timeKnown, const struct tm& now) {
 
 bool validateRuleParams(bool useTemp, uint8_t tempThresholdC,
                          bool useTime, uint8_t startHour, uint8_t startMinute,
-                         uint8_t endHour, uint8_t endMinute) {
+                         uint8_t endHour, uint8_t endMinute, uint8_t targetTempC) {
     if (!useTemp && !useTime) {
         return false;  // 조건이 하나도 없으면 절대 발동 안 하는 무의미한 규칙
     }
@@ -153,6 +164,9 @@ bool validateRuleParams(bool useTemp, uint8_t tempThresholdC,
         return false;
     }
     if (useTime && (startHour > 23 || startMinute > 59 || endHour > 23 || endMinute > 59)) {
+        return false;
+    }
+    if (targetTempC != 0 && (targetTempC < LG_AC_TEMP_MIN || targetTempC > LG_AC_TEMP_MAX)) {
         return false;
     }
     return true;
@@ -184,14 +198,17 @@ void loop() {
     }
 }
 
-bool setDaily(const String& type, uint8_t hour, uint8_t minute) {
+bool setDaily(const String& type, uint8_t hour, uint8_t minute, uint8_t tempC) {
     if (hour > 23 || minute > 59) {
         return false;
     }
+    if (tempC != 0 && (tempC < LG_AC_TEMP_MIN || tempC > LG_AC_TEMP_MAX)) {
+        return false;
+    }
     if (type == "on") {
-        dailyOn = {true, hour, minute};
+        dailyOn = {true, hour, minute, tempC};
     } else if (type == "off") {
-        dailyOff = {true, hour, minute};
+        dailyOff = {true, hour, minute, 0};
     } else {
         return false;
     }
@@ -251,14 +268,15 @@ uint32_t timerRemainingSec() {
 
 int addRule(bool action, bool useTemp, bool tempAbove, uint8_t tempThresholdC,
             bool useTime, uint8_t startHour, uint8_t startMinute,
-            uint8_t endHour, uint8_t endMinute, bool useAnd) {
-    if (!validateRuleParams(useTemp, tempThresholdC, useTime, startHour, startMinute, endHour, endMinute)) {
+            uint8_t endHour, uint8_t endMinute, bool useAnd, uint8_t targetTempC) {
+    if (!validateRuleParams(useTemp, tempThresholdC, useTime, startHour, startMinute, endHour, endMinute, targetTempC)) {
         return -1;
     }
     for (uint8_t i = 0; i < MAX_RULES; ++i) {
         if (!rules[i].valid) {
             rules[i] = {true, action, useTemp, tempAbove, tempThresholdC,
-                        useTime, startHour, startMinute, endHour, endMinute, useAnd};
+                        useTime, startHour, startMinute, endHour, endMinute, useAnd,
+                        action ? targetTempC : (uint8_t)0};
             ruleFired[i] = false;
             saveRules();
             return i;
@@ -269,15 +287,16 @@ int addRule(bool action, bool useTemp, bool tempAbove, uint8_t tempThresholdC,
 
 bool editRule(uint8_t id, bool action, bool useTemp, bool tempAbove, uint8_t tempThresholdC,
               bool useTime, uint8_t startHour, uint8_t startMinute,
-              uint8_t endHour, uint8_t endMinute, bool useAnd) {
+              uint8_t endHour, uint8_t endMinute, bool useAnd, uint8_t targetTempC) {
     if (id >= MAX_RULES || !rules[id].valid) {
         return false;
     }
-    if (!validateRuleParams(useTemp, tempThresholdC, useTime, startHour, startMinute, endHour, endMinute)) {
+    if (!validateRuleParams(useTemp, tempThresholdC, useTime, startHour, startMinute, endHour, endMinute, targetTempC)) {
         return false;
     }
     rules[id] = {true, action, useTemp, tempAbove, tempThresholdC,
-                 useTime, startHour, startMinute, endHour, endMinute, useAnd};
+                 useTime, startHour, startMinute, endHour, endMinute, useAnd,
+                 action ? targetTempC : (uint8_t)0};
     ruleFired[id] = false;
     saveRules();
     return true;

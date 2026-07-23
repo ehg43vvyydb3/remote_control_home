@@ -64,6 +64,9 @@ String statusJson() {
     if (on.enabled) {
         snprintf(buf, sizeof(buf), "%02d:%02d", on.hour, on.minute);
         doc["schedOn"] = buf;
+        if (on.tempC != 0) {
+            doc["schedOnTemp"] = on.tempC;
+        }
     }
     const auto& off = Schedule::getDaily("off");
     if (off.enabled) {
@@ -84,6 +87,9 @@ String statusJson() {
         JsonObject o = rulesArr.add<JsonObject>();
         o["id"] = i;
         o["action"] = r->action ? "on" : "off";
+        if (r->action && r->targetTempC != 0) {
+            o["onTemp"] = r->targetTempC;
+        }
         if (r->useTemp) {
             o["tempDir"] = r->tempAbove ? "ge" : "le";
             o["temp"] = r->tempThresholdC;
@@ -125,10 +131,11 @@ bool parseHhMm(const String& s, uint8_t& hour, uint8_t& minute) {
 }
 
 String executeSchedule(const String& rest) {
-    // rest: "on/07:00" | "off/23:00" | "on/clear" | "off/clear"
+    // rest: "on/07:00" | "on/07:00/24" | "off/23:00" | "on/clear" | "off/clear"
+    // 세번째 세그먼트(온도)는 "on"에서만 의미 있고 생략 가능(온도 변경 안 함).
     int slash = rest.indexOf('/');
     if (slash == -1) {
-        return errJson("usage: sched/{on|off}/{HH:MM|clear}");
+        return errJson("usage: sched/{on|off}/{HH:MM|clear}[/{temp}]");
     }
     String type = rest.substring(0, slash);
     String value = rest.substring(slash + 1);
@@ -141,9 +148,17 @@ String executeSchedule(const String& rest) {
         return okJson(("sched_" + type + "_clear").c_str());
     }
 
+    String timeStr = value;
+    uint8_t tempC = 0;
+    int slash2 = value.indexOf('/');
+    if (slash2 != -1) {
+        timeStr = value.substring(0, slash2);
+        tempC = static_cast<uint8_t>(value.substring(slash2 + 1).toInt());
+    }
+
     uint8_t hour, minute;
-    if (!parseHhMm(value, hour, minute) || !Schedule::setDaily(type, hour, minute)) {
-        return errJson("invalid time, use HH:MM (e.g. sched/on/07:00)");
+    if (!parseHhMm(timeStr, hour, minute) || !Schedule::setDaily(type, hour, minute, tempC)) {
+        return errJson("invalid time/temp, use HH:MM[/temp] (e.g. sched/on/07:00/24)");
     }
     return okJson(("sched_" + type + "_set").c_str());
 }
@@ -216,12 +231,13 @@ bool parseTimeCond(const String& s, bool& useTime,
 }
 
 // rest 형식:
-//   "add/{on|off}/{tempCond}/{timeCond}/{and|or}"
-//   "edit/{id}/{on|off}/{tempCond}/{timeCond}/{and|or}"
+//   "add/{on|on:temp|off}/{tempCond}/{timeCond}/{and|or}"
+//   "edit/{id}/{on|on:temp|off}/{tempCond}/{timeCond}/{and|or}"
 //   "remove/{id}"
 // tempCond: "off" | "ge:28" | "le:22"   /   timeCond: "off" | "22:00-06:00"
+// action "on:24" 처럼 콜론 뒤에 목표 온도를 붙이면 발동 시 setTemp도 같이 호출됨(생략 시 온도 변경 안 함).
 String executeRule(const String& rest) {
-    const char* usage = "usage: rule/add/on/ge:28/off/and or rule/add/on/off/22:00-06:00/and";
+    const char* usage = "usage: rule/add/on/ge:28/off/and or rule/add/on:24/off/22:00-06:00/and";
 
     int slash1 = rest.indexOf('/');
     String verb = (slash1 == -1) ? rest : rest.substring(0, slash1);
@@ -273,12 +289,16 @@ String executeRule(const String& rest) {
     String logicStr = after2.substring(p3 + 1);
 
     bool action;
+    uint8_t targetTempC = 0;
     if (actionStr == "on") {
         action = true;
+    } else if (actionStr.startsWith("on:")) {
+        action = true;
+        targetTempC = static_cast<uint8_t>(actionStr.substring(3).toInt());
     } else if (actionStr == "off") {
         action = false;
     } else {
-        return errJson("action must be 'on' or 'off'");
+        return errJson("action must be 'on', 'on:{temp}', or 'off'");
     }
 
     bool useTemp = false, tempAbove = false;
@@ -304,14 +324,14 @@ String executeRule(const String& rest) {
 
     if (isEdit) {
         if (!Schedule::editRule(id, action, useTemp, tempAbove, tempThresholdC,
-                                 useTime, startHour, startMinute, endHour, endMinute, useAnd)) {
+                                 useTime, startHour, startMinute, endHour, endMinute, useAnd, targetTempC)) {
             return errJson("invalid rule id or parameters");
         }
         return okJson("rule_edit");
     }
 
     int newId = Schedule::addRule(action, useTemp, tempAbove, tempThresholdC,
-                                   useTime, startHour, startMinute, endHour, endMinute, useAnd);
+                                   useTime, startHour, startMinute, endHour, endMinute, useAnd, targetTempC);
     if (newId < 0) {
         return errJson("rule slots full (max 8) or invalid parameters");
     }
