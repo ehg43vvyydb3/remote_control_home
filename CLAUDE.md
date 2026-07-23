@@ -1,8 +1,12 @@
 # CLAUDE.md
 
 LG 휘센 에어컨(천장형, 디스플레이 없음)을 ESP32로 IR 제어하는 프로젝트.
-설계 결정과 이력은 [plan.md](plan.md)가 원본이다 — 여기는 작업할 때 바로 필요한
-사실과, 다시 밟기 쉬운 시행착오만 요약한다.
+설계 결정과 이력은 git 커밋 로그와 `README.md`를 원본으로 삼는다 — 여기는 작업할 때
+바로 필요한 사실과, 다시 밟기 쉬운 시행착오만 요약한다.
+
+GitHub: https://github.com/ehg43vvyydb3/remote_control_home (public). 초기 설계 노트
+(`plan.md`)는 개인 작업용이라 의도적으로 git에서 제외했다(.gitignore) — 지금은 로컬
+파일 자체도 사고로 유실된 상태라 참고할 수 없다 (아래 "Git/저장소 관리" 참고).
 
 ## 구조
 
@@ -12,6 +16,8 @@ LG 휘센 에어컨(천장형, 디스플레이 없음)을 ESP32로 IR 제어하�
   - 기기별 분기(핀/토픽/호스트네임)는 전부 `src/Config.h`의 `#if defined(DEVICE_BEDROOM)`
 - `remote_control/web/remote.html` — 유일한 웹 UI (MQTT, 거실/안방 드롭다운).
   **gitignore됨** — HiveMQ 자격증명이 하드코딩돼 있어서. `src/secrets.h`도 동일.
+  둘 다 `*.example` 템플릿(플레이스홀더 자격증명)이 커밋되어 있으니, 새로 세팅할 땐
+  그걸 복사해서 실제 값 채우면 됨.
 - `bedroom_ide/` — 안방 펌웨어의 Arduino IDE용 사본 (gitignore됨). PlatformIO 원본을
   고치면 자동으로 안 따라가니 필요 시 수동 복사.
 
@@ -60,6 +66,19 @@ LG 휘센 에어컨(천장형, 디스플레이 없음)을 ESP32로 IR 제어하�
 - 검증 방법: 거실 보드의 IR 수신 모듈이 자기 송신을 루프백으로 잡아서 디코딩해준다.
   시리얼 로그로 보낸 코드가 의도대로인지 즉시 확인 가능.
 
+## 스케줄/규칙 (Schedule.h)
+
+- 인버터 에어컨은 목표 온도를 맞추려고 전원을 껐다 켰다 반복하면 비효율적이다
+  (압축기 재시동 손실, 인버터 본연의 저속 유지 기능을 무력화). 그래서 매일
+  스케줄의 "켜기"와 규칙의 켜기 액션에는 목표 온도를 같이 지정할 수 있다
+  (`sched/on/07:00/24`, `rule/add/on:24/...`) — 켜둔 채 온도만 정확히 맞추는 쪽을
+  기본으로 쓸 것, 온도 조건으로 on/off를 반복시키는 규칙은 지양 (2026-07-24).
+- **`Rule`/`DailyRule` 구조체에 필드를 추가하면 기존에 저장된 규칙이 초기화된다.**
+  NVS에 `sizeof(rules)` 길이로 통째로 저장/로드하는데(`Schedule.cpp`의
+  `saveRules`/`load`), 구조체 크기가 바뀌면 길이 비교가 실패해서 그냥 빈 슬롯으로
+  리셋된다. 마이그레이션 코드는 일부러 안 짬(규칙 몇 개 안 되니 재입력이 더 빠름) —
+  구조체 필드를 또 추가할 땐 이 점을 미리 공지할 것.
+
 ## 검증/디버깅 팁
 
 - 이 환경(Claude Code 셸)에서 `pio device monitor`가 출력을 못 잡는 경우가 잦다.
@@ -87,7 +106,20 @@ pio run -e esp32-s3-devkitc-1 -t upload --upload-port COM5 # 거실
 Arduino IDE로 안방 빌드 시: Board=ESP32S3 Dev Module, USB CDC On Boot=Enabled,
 Flash Size=4MB, Partition Scheme=Huge APP.
 
-## 향후 계획 (plan.md 11장)
+## Git/저장소 관리
+
+- **히스토리에서 파일을 완전히 빼려고 `git filter-branch` 등으로 재작성한 뒤 백업
+  참조(`refs/original/*`)를 지우고 `git gc --prune=now`를 돌리면, 그 파일의 로컬
+  워킹카피 자체도 함께 사라질 수 있다.** filter-branch가 재작성된 새 트리로 워킹
+  디렉터리를 다시 체크아웃하는데, 그 트리엔 문제의 파일이 없으니 디스크에서도
+  지워지고, 뒤이은 aggressive gc가 그 blob마저 영구 삭제한다. "git 추적에서만 빼고
+  로컬 파일은 남기기"가 목적이면, gc 돌리기 **전에** 파일을 저장소 밖으로 따로
+  복사해둘 것. `plan.md`가 이 순서를 안 지켜서 실제로 유실됐다(2026-07-24).
+- `plan.md`는 이제 git 히스토리 전체와 로컬 디스크에서 사라졌다 — 위 사고의 결과이며
+  복구 시도(VS Code 로컬 히스토리 등)도 실패함. 이 프로젝트의 설계 이력은 지금부턴
+  git 커밋 로그 + `README.md` + 이 파일이 전부다.
+
+## 향후 계획
 
 - 두 기기 모두 정품 ESP32-C3로 통일 예정 (현 SuperMini는 리셋이 번거로움).
   코드는 env 추가만으로 준비돼 있고, C3 빌드가 플래시 40%/RAM 12%로 여유 확인됨.
