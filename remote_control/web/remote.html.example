@@ -1,0 +1,466 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LG 에어컨 리모컨 (원격)</title>
+    <style>
+        :root {
+            --bg: #f2f4f7;
+            --card: #ffffff;
+            --primary: #1976d2;
+            --danger: #d32f2f;
+            --text: #333;
+            --sub: #666;
+            --ok: #2e7d32;
+        }
+        * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body {
+            margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            background: var(--bg); color: var(--text); display: flex; justify-content: center;
+        }
+        .container { width: 100%; max-width: 420px; padding: 24px; }
+        h1 { font-size: 1.4rem; margin-bottom: 8px; }
+        .conn { font-size: .85rem; margin-bottom: 8px; }
+        .conn.on { color: var(--ok); }
+        .conn.off { color: var(--danger); }
+        .status {
+            background: var(--card); border-radius: 12px; padding: 16px; margin: 16px 0;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+        }
+        .status h2 { margin: 0 0 8px; font-size: 1rem; color: var(--sub); }
+        .status .value { font-size: 1.8rem; font-weight: 600; }
+        .btn-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 16px; }
+        button {
+            border: none; border-radius: 10px; padding: 16px; font-size: 1rem; font-weight: 500;
+            background: var(--card); color: var(--text); box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+            cursor: pointer; transition: transform .05s;
+        }
+        button:disabled { opacity: .4; }
+        button:active { transform: scale(0.97); }
+        button.primary { background: var(--primary); color: #fff; }
+        button.danger { background: var(--danger); color: #fff; }
+        button.mode.active, button.fanbtn.active { outline: 3px solid var(--primary); }
+        .temp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+        .temp-grid button { padding: 14px 4px; }
+        .sched-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+        .sched-row button { padding: 10px 14px; font-size: .9rem; }
+        .sched-row input { padding: 8px; border: 1px solid #ccc; border-radius: 8px; font-size: 1rem; }
+        .toast {
+            position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.75); color: #fff; padding: 10px 18px; border-radius: 20px;
+            font-size: 0.9rem; opacity: 0; pointer-events: none; transition: opacity .2s;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>LG 휘센 에어컨</h1>
+        <p style="color:var(--sub);font-size:.85rem">원격 제어 (MQTT, 외출 중용)</p>
+        <div class="conn off" id="connText">브로커 연결 중...</div>
+
+        <select id="deviceSelect" onchange="switchDevice()" style="width:100%;padding:12px;border-radius:10px;border:1px solid #ccc;font-size:1rem;margin-bottom:16px">
+            <option value="1">거실</option>
+            <option value="2">안방</option>
+        </select>
+
+        <div class="status">
+            <h2>현재 상태</h2>
+            <div class="value" id="stateText">-</div>
+        </div>
+
+        <div class="btn-grid">
+            <button class="primary" id="btnOn" onclick="cmd('power/on')">전원 ON</button>
+            <button class="danger" id="btnOff" onclick="cmd('power/off')">전원 OFF</button>
+        </div>
+
+        <div class="btn-grid" id="modeGrid">
+            <button class="mode" data="cool" onclick="cmd('mode/cool')">냉방</button>
+            <button class="mode" data="dry"  onclick="cmd('mode/dry')">제습</button>
+            <button class="mode" data="fan"  onclick="cmd('mode/fan')">송풍</button>
+            <button class="mode" data="auto" onclick="cmd('mode/auto')">자동</button>
+        </div>
+
+        <div class="status" style="margin-top:20px">
+            <h2>바람 세기</h2>
+            <div class="btn-grid" style="grid-template-columns:repeat(4,1fr);margin-bottom:0" id="fanGrid">
+                <button class="fanbtn" data="low"  onclick="cmd('fan/low')">약</button>
+                <button class="fanbtn" data="mid"  onclick="cmd('fan/mid')">중</button>
+                <button class="fanbtn" data="high" onclick="cmd('fan/high')">강</button>
+                <button class="fanbtn" data="auto" onclick="cmd('fan/auto')">자동</button>
+            </div>
+        </div>
+
+        <div class="status" style="margin-top:20px">
+            <h2>바람 방향</h2>
+            <div class="btn-grid" style="margin-bottom:0">
+                <button onclick="cmd('swing/v/toggle')">상하바람 토글</button>
+                <button onclick="cmd('swing/h/toggle')">좌우바람 토글</button>
+            </div>
+        </div>
+
+        <div class="status" style="margin-top:20px">
+            <h2>온도 설정</h2>
+            <div class="temp-grid" id="tempGrid"></div>
+        </div>
+
+        <div class="status" style="margin-top:20px">
+            <h2>매일 스케줄</h2>
+            <div class="sched-row">
+                <span>켜기</span>
+                <input type="time" id="schedOnTime">
+                <input type="number" id="schedOnTemp" min="18" max="30" placeholder="온도(선택)" style="width:90px">
+                <button onclick="setSched('on')">설정</button>
+                <button onclick="cmd('sched/on/clear')">해제</button>
+            </div>
+            <div class="sched-row">
+                <span>끄기</span>
+                <input type="time" id="schedOffTime">
+                <button onclick="setSched('off')">설정</button>
+                <button onclick="cmd('sched/off/clear')">해제</button>
+            </div>
+            <div id="schedText" style="color:var(--sub);font-size:.85rem;margin-top:8px"></div>
+        </div>
+
+        <div class="status" style="margin-top:20px">
+            <h2>자동 규칙</h2>
+            <div id="rulesList" style="font-size:.9rem">등록된 규칙 없음</div>
+
+            <div class="sched-row" style="margin-top:16px;border-top:1px solid #eee;padding-top:12px">
+                <select id="ruleAction" onchange="updateRuleFormState()">
+                    <option value="on">켜기</option>
+                    <option value="off">끄기</option>
+                </select>
+                <span>동작</span>
+            </div>
+            <div class="sched-row" id="ruleOnTempRow">
+                <label><input type="checkbox" id="ruleOnTempEnabled" onchange="updateRuleFormState()"> 켜질 때 온도 설정</label>
+                <input type="number" id="ruleOnTempValue" min="18" max="30" value="24" style="width:70px">°C
+            </div>
+            <div class="sched-row">
+                <label><input type="checkbox" id="ruleTempEnabled" checked onchange="updateRuleFormState()"> 온도</label>
+                <select id="ruleTempDir">
+                    <option value="ge">이상</option>
+                    <option value="le">이하</option>
+                </select>
+                <input type="number" id="ruleTempValue" min="10" max="45" value="28" style="width:70px">°C
+            </div>
+            <div class="sched-row">
+                <label><input type="checkbox" id="ruleTimeEnabled" onchange="updateRuleFormState()"> 시간대</label>
+                <input type="time" id="ruleTimeStart"> ~ <input type="time" id="ruleTimeEnd">
+            </div>
+            <div class="sched-row" id="ruleLogicRow">
+                <span>조건 결합</span>
+                <select id="ruleLogic">
+                    <option value="and">AND (모두 만족)</option>
+                    <option value="or">OR (하나만 만족)</option>
+                </select>
+            </div>
+            <div class="sched-row">
+                <button class="primary" id="ruleSubmitBtn" onclick="submitRule()">규칙 추가</button>
+                <button id="ruleCancelBtn" style="display:none" onclick="cancelEditRule()">수정 취소</button>
+            </div>
+        </div>
+
+        <div class="status" style="margin-top:20px">
+            <h2>타이머</h2>
+            <div class="sched-row">
+                <input type="number" id="timerMin" min="1" max="1440" value="30" style="width:70px"> 분
+                <button onclick="startTimer('on')">켜고 유지</button>
+                <button onclick="startTimer('off')">끄고 유지</button>
+            </div>
+            <div class="sched-row">
+                <button onclick="cmd('timer/cancel')">타이머 취소</button>
+            </div>
+            <div id="timerText" style="color:var(--sub);font-size:.85rem;margin-top:8px"></div>
+        </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <script>
+        // ------------------------------------------------------------
+        // 이 파일을 remote.html로 복사한 후 실제 브로커 접속 정보를 입력하세요.
+        // remote.html은 Git에 업로드되지 않습니다.
+        // ------------------------------------------------------------
+        const BROKER_URL = 'wss://YOUR_CLUSTER_ID.s1.eu.hivemq.cloud:8884/mqtt';
+        const MQTT_USER = 'YOUR_MQTT_USERNAME';
+        const MQTT_PASS = 'YOUR_MQTT_PASSWORD';
+        const DEVICES = {
+            1: { cmd: 'ac/lgac1/cmd', status: 'ac/lgac1/status' },      // 거실
+            2: { cmd: 'ac/lgac2/cmd', status: 'ac/lgac2/status' },      // 안방
+        };
+        let currentDevice = '1';
+        let currentRules = [];
+        let editingRuleId = null;
+
+        const $ = id => document.getElementById(id);
+        const modeText = { cool: '냉방', dry: '제습', fan: '송풍', auto: '자동' };
+
+        function showToast(msg) {
+            const t = $('toast');
+            t.textContent = msg;
+            t.style.opacity = 1;
+            setTimeout(() => t.style.opacity = 0, 1600);
+        }
+
+        function setButtonsEnabled(enabled) {
+            document.querySelectorAll('button').forEach(b => b.disabled = !enabled);
+        }
+
+        function renderStatus(data) {
+            let stateHtml =
+                `전원: ${data.power === 'on' ? 'ON' : 'OFF'}<br>모드: ${modeText[data.mode] || data.mode}<br>온도: ${data.temp}°C`;
+            if (data.roomTemp !== undefined) {
+                stateHtml += `<br><span style="font-size:1.1rem;color:var(--sub)">실내 ${data.roomTemp}°C / 습도 ${data.roomHum}%</span>`;
+            }
+            $('stateText').innerHTML = stateHtml;
+            document.querySelectorAll('.mode').forEach(btn => {
+                btn.classList.toggle('active', btn.getAttribute('data') === data.mode);
+            });
+            document.querySelectorAll('.fanbtn').forEach(btn => {
+                btn.classList.toggle('active', btn.getAttribute('data') === data.fan);
+            });
+
+            const schedParts = [];
+            if (data.schedOn) schedParts.push(`매일 ${data.schedOn} 켜기` + (data.schedOnTemp ? ` (${data.schedOnTemp}°C)` : ''));
+            if (data.schedOff) schedParts.push(`매일 ${data.schedOff} 끄기`);
+            if (data.timeSynced === false) schedParts.push('(시간 동기화 대기 중 - 스케줄 미동작)');
+            $('schedText').textContent = schedParts.length ? schedParts.join(' / ') : '설정된 스케줄 없음';
+
+            if (data.timerEndsIn !== undefined) {
+                const m = Math.floor(data.timerEndsIn / 60), s = data.timerEndsIn % 60;
+                $('timerText').textContent = `${m}분 ${s}초 후 ${data.timerAction === 'on' ? '켜짐' : '꺼짐'}`;
+            } else {
+                $('timerText').textContent = '동작 중인 타이머 없음';
+            }
+
+            renderRules(data.rules || []);
+        }
+
+        function renderRules(rules) {
+            currentRules = rules;
+            const list = $('rulesList');
+            list.innerHTML = '';
+            if (!rules.length) {
+                list.textContent = '등록된 규칙 없음';
+                return;
+            }
+            rules.forEach(r => {
+                const parts = [];
+                if (r.temp !== undefined) parts.push(`온도 ${r.tempDir === 'ge' ? '≥' : '≤'} ${r.temp}°C`);
+                if (r.time) parts.push(`시간 ${r.time}`);
+                const cond = parts.join(r.logic === 'or' ? ' 또는 ' : ' 그리고 ');
+
+                const row = document.createElement('div');
+                row.className = 'sched-row';
+                row.style.marginTop = '4px';
+
+                const label = document.createElement('span');
+                label.style.flex = '1';
+                const actionLabel = r.action === 'on'
+                    ? '켜기' + (r.onTemp !== undefined ? ` (${r.onTemp}°C)` : '')
+                    : '끄기';
+                label.textContent = `#${r.id} ${actionLabel} — ${cond}`;
+
+                const editBtn = document.createElement('button');
+                editBtn.textContent = '수정';
+                editBtn.onclick = () => startEditRule(r);
+
+                const delBtn = document.createElement('button');
+                delBtn.className = 'danger';
+                delBtn.textContent = '삭제';
+                delBtn.onclick = () => cmd('rule/remove/' + r.id);
+
+                row.append(label, editBtn, delBtn);
+                list.appendChild(row);
+            });
+        }
+
+        function updateRuleFormState() {
+            const tempOn = $('ruleTempEnabled').checked;
+            const timeOn = $('ruleTimeEnabled').checked;
+            $('ruleTempDir').disabled = !tempOn;
+            $('ruleTempValue').disabled = !tempOn;
+            $('ruleTimeStart').disabled = !timeOn;
+            $('ruleTimeEnd').disabled = !timeOn;
+            $('ruleLogicRow').style.display = (tempOn && timeOn) ? '' : 'none';
+
+            const isOnAction = $('ruleAction').value === 'on';
+            $('ruleOnTempRow').style.display = isOnAction ? '' : 'none';
+            $('ruleOnTempValue').disabled = !(isOnAction && $('ruleOnTempEnabled').checked);
+        }
+
+        function resetRuleForm() {
+            editingRuleId = null;
+            $('ruleAction').value = 'on';
+            $('ruleOnTempEnabled').checked = false;
+            $('ruleOnTempValue').value = 24;
+            $('ruleTempEnabled').checked = true;
+            $('ruleTempDir').value = 'ge';
+            $('ruleTempValue').value = 28;
+            $('ruleTimeEnabled').checked = false;
+            $('ruleTimeStart').value = '';
+            $('ruleTimeEnd').value = '';
+            $('ruleLogic').value = 'and';
+            updateRuleFormState();
+            $('ruleSubmitBtn').textContent = '규칙 추가';
+            $('ruleCancelBtn').style.display = 'none';
+        }
+
+        function startEditRule(r) {
+            editingRuleId = r.id;
+            $('ruleAction').value = r.action;
+            $('ruleOnTempEnabled').checked = r.onTemp !== undefined;
+            $('ruleOnTempValue').value = r.onTemp !== undefined ? r.onTemp : 24;
+            $('ruleTempEnabled').checked = r.temp !== undefined;
+            $('ruleTempDir').value = r.tempDir || 'ge';
+            $('ruleTempValue').value = r.temp !== undefined ? r.temp : 28;
+            $('ruleTimeEnabled').checked = !!r.time;
+            if (r.time) {
+                const [start, end] = r.time.split('-');
+                $('ruleTimeStart').value = start;
+                $('ruleTimeEnd').value = end;
+            } else {
+                $('ruleTimeStart').value = '';
+                $('ruleTimeEnd').value = '';
+            }
+            $('ruleLogic').value = r.logic || 'and';
+            updateRuleFormState();
+            $('ruleSubmitBtn').textContent = '규칙 수정 저장';
+            $('ruleCancelBtn').style.display = '';
+        }
+
+        function cancelEditRule() {
+            resetRuleForm();
+        }
+
+        function submitRule() {
+            const action = $('ruleAction').value;
+            const tempOn = $('ruleTempEnabled').checked;
+            const timeOn = $('ruleTimeEnabled').checked;
+            if (!tempOn && !timeOn) { showToast('온도/시간 조건을 하나 이상 켜세요'); return; }
+
+            let tempCond = 'off';
+            if (tempOn) {
+                const v = parseInt($('ruleTempValue').value, 10);
+                if (!v) { showToast('온도를 입력하세요'); return; }
+                tempCond = $('ruleTempDir').value + ':' + v;
+            }
+
+            let timeCond = 'off';
+            if (timeOn) {
+                const s = $('ruleTimeStart').value, e = $('ruleTimeEnd').value;
+                if (!s || !e) { showToast('시작/종료 시간을 입력하세요'); return; }
+                timeCond = s + '-' + e;
+            }
+
+            const logic = (tempOn && timeOn) ? $('ruleLogic').value : 'and';
+
+            let actionToken = action;
+            if (action === 'on' && $('ruleOnTempEnabled').checked) {
+                const t = parseInt($('ruleOnTempValue').value, 10);
+                if (!t) { showToast('켜질 때 온도를 입력하세요'); return; }
+                actionToken = 'on:' + t;
+            }
+
+            const verb = editingRuleId !== null ? ('edit/' + editingRuleId) : 'add';
+            cmd(`rule/${verb}/${actionToken}/${tempCond}/${timeCond}/${logic}`);
+            resetRuleForm();
+        }
+
+        function setSched(type) {
+            const t = $(type === 'on' ? 'schedOnTime' : 'schedOffTime').value;
+            if (!t) { showToast('시간을 먼저 선택하세요'); return; }
+            if (type === 'on') {
+                const temp = parseInt($('schedOnTemp').value, 10);
+                cmd('sched/on/' + t + (temp ? '/' + temp : ''));
+            } else {
+                cmd('sched/off/' + t);
+            }
+        }
+
+        function startTimer(type) {
+            const min = parseInt($('timerMin').value, 10);
+            if (!min || min < 1) { showToast('분을 입력하세요'); return; }
+            cmd('timer/' + type + '/' + min);
+        }
+
+        const client = mqtt.connect(BROKER_URL, {
+            username: MQTT_USER,
+            password: MQTT_PASS,
+            reconnectPeriod: 3000,
+            connectTimeout: 10000,
+        });
+
+        client.on('connect', () => {
+            $('connText').textContent = '브로커 연결됨';
+            $('connText').className = 'conn on';
+            setButtonsEnabled(true);
+            client.subscribe(DEVICES[currentDevice].status);
+            cmd('status'); // 접속 직후 현재 상태 요청
+        });
+
+        client.on('reconnect', () => {
+            $('connText').textContent = '재연결 중...';
+            $('connText').className = 'conn off';
+            setButtonsEnabled(false);
+        });
+
+        client.on('close', () => {
+            $('connText').textContent = '연결 끊김';
+            $('connText').className = 'conn off';
+            setButtonsEnabled(false);
+        });
+
+        client.on('error', (err) => {
+            showToast('연결 오류: ' + err.message);
+        });
+
+        client.on('message', (topic, payload) => {
+            if (topic !== DEVICES[currentDevice].status) return;  // 기기 전환 중 온 옛 토픽 메시지는 무시
+            try {
+                renderStatus(JSON.parse(payload.toString()));
+            } catch (e) {
+                console.error('status parse error', e);
+            }
+        });
+
+        function cmd(action) {
+            showToast('전송: ' + action);
+            client.publish(DEVICES[currentDevice].cmd, action);
+        }
+
+        function switchDevice() {
+            const next = $('deviceSelect').value;
+            if (next === currentDevice) return;
+            if (client.connected) {
+                client.unsubscribe(DEVICES[currentDevice].status);
+            }
+            currentDevice = next;
+            $('stateText').textContent = '로딩 중...';
+            // 이전 기기의 활성 표시가 남아 다음 기기 상태로 오해되지 않도록 초기화
+            document.querySelectorAll('.mode, .fanbtn').forEach(btn => btn.classList.remove('active'));
+            if (client.connected) {
+                client.subscribe(DEVICES[currentDevice].status);
+                cmd('status');
+            }
+        }
+
+        function buildTempButtons() {
+            const grid = $('tempGrid');
+            for (let t = 18; t <= 30; t++) {
+                const b = document.createElement('button');
+                b.textContent = t + '°';
+                b.onclick = () => cmd('temp/' + t);
+                grid.appendChild(b);
+            }
+        }
+
+        buildTempButtons();
+        resetRuleForm();
+        setButtonsEnabled(false);
+    </script>
+</body>
+</html>
