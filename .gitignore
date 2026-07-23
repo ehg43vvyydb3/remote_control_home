@@ -13,3 +13,6 @@ remote_control/src/secrets.h
 remote_control/web/remote.html
 # Arduino IDE 수동 테스트용 사본 - secrets.h에 실제 자격증명이 들어있음
 bedroom_ide/
+
+# 개인 작업 노트 (공개 레포에는 안 올림)
+plan.md
