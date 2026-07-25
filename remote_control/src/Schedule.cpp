@@ -135,6 +135,12 @@ void checkRules(bool timeKnown, const struct tm& now) {
         if (conditionMet) {
             if (!ruleFired[i]) {
                 ruleFired[i] = true;
+                if (LgAc::getState().power == r.action) {
+                    // 이미 목표 전원 상태 - 인버터가 자체적으로 온도를 유지하므로
+                    // 재전송 불필요. 안 하면 온도가 임계값 근처를 들락거릴 때마다
+                    // IR을 다시 쏴서 취침시간대 규칙에서 삐 소리가 반복됐다(2026-07-25).
+                    continue;
+                }
                 Serial.printf("[Schedule] Rule %u fired -> power %s\n", i, r.action ? "ON" : "OFF");
                 if (r.action) {
                     if (r.targetTempC != 0) {
