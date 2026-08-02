@@ -48,6 +48,19 @@ struct Rule {
 void begin();
 void loop();  // 매 loop()에서 호출 (1초 단위 내부 폴링)
 
+// 전원 on/off 진입점 - 수동 명령(Commands)/매일 스케줄/타이머/규칙, 모든 트리거가
+// 반드시 이걸 거쳐야 blowBeforeOff 설정이 일관되게 적용된다.
+// LgAc::powerOn()/powerOff()를 직접 호출하지 말 것.
+void requestPowerOn();
+void requestPowerOff();
+
+// 끌 때 20분 송풍 후 종료 (분은 Config.h의 BLOW_BEFORE_OFF_MINUTES). 체크박스 토글용.
+// NVS에 저장되어 재부팅 후에도 유지. 대기 중(송풍 단계) 여부와 남은 시간도 조회 가능.
+bool setBlowBeforeOff(bool enabled);
+bool blowBeforeOffEnabled();
+bool blowOffPending();
+uint32_t blowOffRemainingSec();
+
 // 매일 반복 스케줄 (type: "on" | "off"). tempC는 "on"에서만 의미 있음(0=온도 변경 안 함).
 bool setDaily(const String& type, uint8_t hour, uint8_t minute, uint8_t tempC = 0);
 bool clearDaily(const String& type);

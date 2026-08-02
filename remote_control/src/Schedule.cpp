@@ -16,12 +16,51 @@ DailyRule dailyOn{false, 0, 0, 0};
 DailyRule dailyOff{false, 0, 0, 0};
 TimerState timer{false, false, 0};
 
+bool blowOffEnabled = false;
+struct BlowOffState {
+    bool pending;
+    unsigned long endAtMillis;
+};
+BlowOffState blowOff{false, 0};
+
 Rule rules[MAX_RULES];
 bool ruleFired[MAX_RULES] = {false};  // 조건이 참인 동안 한 번만 발동시키는 래치 (재부팅 시 소멸, 저장 안 함)
 
 int lastFiredMinuteOn = -1;   // 같은 분에 중복 발동 방지 (day*1440+minute)
 int lastFiredMinuteOff = -1;
 unsigned long lastCheckMillis = 0;
+
+// 전원 on/off 실제 처리 - checkDaily/checkTimer/checkRules/startTimer가 전부 이걸 거친다.
+// (Schedule::requestPowerOn/Off는 이 함수들을 그대로 노출하는 얇은 wrapper.)
+void doPowerOn() {
+    blowOff.pending = false;  // 꺼지는 중이었더라도 다시 켜면 예약된 off는 취소
+    LgAc::powerOn();
+}
+
+void doPowerOff() {
+    if (blowOff.pending) {
+        return;  // 이미 송풍 후 종료 대기 중 - 중복 off 요청은 무시
+    }
+    if (!blowOffEnabled || !LgAc::getState().power) {
+        LgAc::powerOff();
+        return;
+    }
+    Serial.printf("[Schedule] Blow-before-off: FAN mode now, power OFF in %u min\n", BLOW_BEFORE_OFF_MINUTES);
+    LgAc::setMode(LgAc::Mode::FAN);
+    blowOff.pending = true;
+    blowOff.endAtMillis = millis() + (unsigned long)BLOW_BEFORE_OFF_MINUTES * 60000UL;
+}
+
+void checkBlowOff() {
+    if (!blowOff.pending) {
+        return;
+    }
+    if ((long)(millis() - blowOff.endAtMillis) >= 0) {
+        blowOff.pending = false;
+        Serial.println("[Schedule] Blow-before-off finished -> power OFF");
+        LgAc::powerOff();  // doPowerOff()가 아니라 직접 호출 (재무장 방지)
+    }
+}
 
 void saveDaily() {
     prefs.putBool("on_en", dailyOn.enabled);
@@ -46,6 +85,8 @@ void load() {
     dailyOff.hour    = prefs.getUChar("off_h", 0);
     dailyOff.minute  = prefs.getUChar("off_m", 0);
 
+    blowOffEnabled = prefs.getBool("blowoff_en", false);
+
     for (auto& r : rules) {
         r.valid = false;
     }
@@ -68,7 +109,7 @@ void checkDaily(const struct tm& now) {
         } else {
             Serial.printf("[Schedule] Daily ON fired (%02d:%02d)\n", dailyOn.hour, dailyOn.minute);
         }
-        LgAc::powerOn();
+        doPowerOn();
     }
 
     if (dailyOff.enabled &&
@@ -76,7 +117,7 @@ void checkDaily(const struct tm& now) {
         lastFiredMinuteOff != nowKey) {
         lastFiredMinuteOff = nowKey;
         Serial.printf("[Schedule] Daily OFF fired (%02d:%02d)\n", dailyOff.hour, dailyOff.minute);
-        LgAc::powerOff();
+        doPowerOff();
     }
 }
 
@@ -88,9 +129,9 @@ void checkTimer() {
         timer.active = false;
         Serial.printf("[Schedule] Timer expired -> power %s\n", timer.turnOnAtEnd ? "ON" : "OFF");
         if (timer.turnOnAtEnd) {
-            LgAc::powerOn();
+            doPowerOn();
         } else {
-            LgAc::powerOff();
+            doPowerOff();
         }
     }
 }
@@ -149,9 +190,9 @@ void checkRules(bool timeKnown, const struct tm& now) {
                         // 모드가 자동/제습/송풍으로 남아있으면 안 시원해질 수 있어 냉방 강제.
                         LgAc::setMode(LgAc::Mode::COOL);
                     }
-                    LgAc::powerOn();
+                    doPowerOn();
                 } else {
-                    LgAc::powerOff();
+                    doPowerOff();
                 }
             }
         } else {
@@ -195,6 +236,7 @@ void loop() {
     lastCheckMillis = nowMs;
 
     checkTimer();
+    checkBlowOff();
 
     struct tm now;
     bool timeKnown = getLocalTime(&now, 0);
@@ -243,9 +285,9 @@ bool startTimer(bool powerNow, uint16_t minutes) {
         return false;
     }
     if (powerNow) {
-        LgAc::powerOn();
+        doPowerOn();
     } else {
-        LgAc::powerOff();
+        doPowerOff();
     }
     timer.active = true;
     timer.turnOnAtEnd = !powerNow;
@@ -328,6 +370,36 @@ const Rule* getRule(uint8_t id) {
 bool timeSynced() {
     struct tm now;
     return getLocalTime(&now, 0);
+}
+
+void requestPowerOn() {
+    doPowerOn();
+}
+
+void requestPowerOff() {
+    doPowerOff();
+}
+
+bool setBlowBeforeOff(bool enabled) {
+    blowOffEnabled = enabled;
+    prefs.putBool("blowoff_en", enabled);
+    return true;
+}
+
+bool blowBeforeOffEnabled() {
+    return blowOffEnabled;
+}
+
+bool blowOffPending() {
+    return blowOff.pending;
+}
+
+uint32_t blowOffRemainingSec() {
+    if (!blowOff.pending) {
+        return 0;
+    }
+    long diff = (long)(blowOff.endAtMillis - millis());
+    return diff > 0 ? diff / 1000 : 0;
 }
 
 } // namespace Schedule

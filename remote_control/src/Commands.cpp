@@ -78,6 +78,11 @@ String statusJson() {
         doc["timerAction"] = Schedule::getTimer().turnOnAtEnd ? "on" : "off";
     }
 
+    doc["blowOffEnabled"] = Schedule::blowBeforeOffEnabled();
+    if (Schedule::blowOffPending()) {
+        doc["blowOffEndsIn"] = Schedule::blowOffRemainingSec();
+    }
+
     JsonArray rulesArr = doc["rules"].to<JsonArray>();
     for (uint8_t i = 0; i < Schedule::MAX_RULES; ++i) {
         const Schedule::Rule* r = Schedule::getRule(i);
@@ -348,12 +353,20 @@ String executeRule(const String& rest) {
 
 String execute(const String& cmd) {
     if (cmd == "power/on") {
-        LgAc::powerOn();
+        Schedule::requestPowerOn();
         return okJson("power_on");
     }
     if (cmd == "power/off") {
-        LgAc::powerOff();
+        Schedule::requestPowerOff();
         return okJson("power_off");
+    }
+    if (cmd == "blowoff/enable") {
+        Schedule::setBlowBeforeOff(true);
+        return okJson("blowoff_enable");
+    }
+    if (cmd == "blowoff/disable") {
+        Schedule::setBlowBeforeOff(false);
+        return okJson("blowoff_disable");
     }
     if (cmd == "mode/cool") {
         LgAc::setMode(LgAc::Mode::COOL);

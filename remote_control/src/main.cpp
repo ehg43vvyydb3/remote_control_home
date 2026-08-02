@@ -24,6 +24,12 @@ void setupWiFi() {
     WiFi.mode(WIFI_STA);
     WiFi.setHostname(HOSTNAME);
     WiFi.begin(WIFI_SSID, WIFI_PASS);
+#if defined(BOARD_C3_SUPERMINI)
+    // C3 SuperMini 클론 개체차 RF 결함: 최대 TX 파워에서 WPA2 핸드셰이크가 AUTH_EXPIRE로
+    // 무한 반복됨(-36dBm 초근접 AP에서도 재현). begin() 직후 호출해야 하며(이전엔 무시됨),
+    // 낮은 값을 계속 유지해야 한다 - remote_relay 프로젝트에서 동일 보드로 실측 확인됨.
+    WiFi.setTxPower(WIFI_POWER_8_5dBm);
+#endif
 
     int attempts = 0;
     while (WiFi.status() != WL_CONNECTED && attempts < 40) {
@@ -119,6 +125,7 @@ void setupRoutes() {
     server.on("/sched/*", HTTP_GET, passThrough);
     server.on("/timer/*", HTTP_GET, passThrough);
     server.on("/rule/*", HTTP_GET, passThrough);
+    server.on("/blowoff/*", HTTP_GET, passThrough);
 
     // ----- Status -----
     server.on("/status", HTTP_GET, [](AsyncWebServerRequest* request) {

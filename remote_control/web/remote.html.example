@@ -74,6 +74,11 @@
             <button class="danger" id="btnOff" onclick="cmd('power/off')">전원 OFF</button>
         </div>
 
+        <div class="sched-row" style="margin-top:-8px;margin-bottom:16px">
+            <label><input type="checkbox" id="blowOffCheck" onchange="setBlowOff(this.checked)"> 끌 때 20분 송풍 후 종료</label>
+        </div>
+        <div id="blowOffText" style="color:var(--sub);font-size:.85rem;margin:-12px 0 16px"></div>
+
         <div class="btn-grid" id="modeGrid">
             <button class="mode" data="cool" onclick="cmd('mode/cool')">냉방</button>
             <button class="mode" data="dry"  onclick="cmd('mode/dry')">제습</button>
@@ -236,6 +241,16 @@
                 $('timerText').textContent = '동작 중인 타이머 없음';
             }
 
+            if (data.blowOffEnabled !== undefined) {
+                $('blowOffCheck').checked = data.blowOffEnabled;
+            }
+            if (data.blowOffEndsIn !== undefined) {
+                const m = Math.floor(data.blowOffEndsIn / 60), s = data.blowOffEndsIn % 60;
+                $('blowOffText').textContent = `송풍 중 - ${m}분 ${s}초 후 꺼짐`;
+            } else {
+                $('blowOffText').textContent = '';
+            }
+
             renderRules(data.rules || []);
         }
 
@@ -385,6 +400,10 @@
             const min = parseInt($('timerMin').value, 10);
             if (!min || min < 1) { showToast('분을 입력하세요'); return; }
             cmd('timer/' + type + '/' + min);
+        }
+
+        function setBlowOff(enabled) {
+            cmd('blowoff/' + (enabled ? 'enable' : 'disable'));
         }
 
         const client = mqtt.connect(BROKER_URL, {

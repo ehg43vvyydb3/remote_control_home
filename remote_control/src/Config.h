@@ -37,6 +37,9 @@ constexpr uint8_t LG_AC_TEMP_MIN = 18;
 constexpr uint8_t LG_AC_TEMP_MAX = 30;
 constexpr uint8_t LG_AC_TEMP_DEFAULT = 24;
 
+// ----- Blow-before-off (끌 때 20분 송풍 후 종료, 체크박스로 활성/비활성) -----
+constexpr uint16_t BLOW_BEFORE_OFF_MINUTES = 20;
+
 // ----- HTTP server -----
 constexpr uint16_t HTTP_PORT = 80;
 
