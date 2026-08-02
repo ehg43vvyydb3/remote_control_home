@@ -34,6 +34,11 @@ unsigned long lastCheckMillis = 0;
 // (Schedule::requestPowerOn/Off는 이 함수들을 그대로 노출하는 얇은 wrapper.)
 void doPowerOn() {
     blowOff.pending = false;  // 꺼지는 중이었더라도 다시 켜면 예약된 off는 취소
+    if (LgAc::getState().mode != LgAc::Mode::COOL) {
+        // 모드가 자동/제습/송풍으로 남아있으면 안 시원해질 수 있어 냉방 강제.
+        // blow-before-off 직후엔 항상 FAN으로 남아있으므로 특히 여기서 필요하다.
+        LgAc::setMode(LgAc::Mode::COOL);
+    }
     LgAc::powerOn();
 }
 
@@ -186,10 +191,8 @@ void checkRules(bool timeKnown, const struct tm& now) {
                 if (r.action) {
                     if (r.targetTempC != 0) {
                         LgAc::setTemp(r.targetTempC);  // setTemp 내부에서 모드도 냉방으로 강제
-                    } else {
-                        // 모드가 자동/제습/송풍으로 남아있으면 안 시원해질 수 있어 냉방 강제.
-                        LgAc::setMode(LgAc::Mode::COOL);
                     }
+                    // 온도 미지정이면 doPowerOn()이 냉방을 강제한다.
                     doPowerOn();
                 } else {
                     doPowerOff();
