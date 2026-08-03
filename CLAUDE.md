@@ -14,10 +14,11 @@ GitHub: https://github.com/ehg43vvyydb3/remote_control_home (public). 초기 설
   - `esp32-s3-devkitc-1` — 거실 (IR 수신 모듈 있음, 캡처/루프백 디버깅용)
   - `esp32-s3-bedroom` — 안방 (`-DDEVICE_BEDROOM`, 수신 모듈 없음)
   - 기기별 분기(핀/토픽/호스트네임)는 전부 `src/Config.h`의 `#if defined(DEVICE_BEDROOM)`
-- `remote_control/web/remote.html` — 유일한 웹 UI (MQTT, 거실/안방 드롭다운).
-  **gitignore됨** — HiveMQ 자격증명이 하드코딩돼 있어서. `src/secrets.h`도 동일.
-  둘 다 `*.example` 템플릿(플레이스홀더 자격증명)이 커밋되어 있으니, 새로 세팅할 땐
-  그걸 복사해서 실제 값 채우면 됨.
+- `web/remote.html` — 유일한 웹 UI (MQTT, 거실/안방 드롭다운). `remote_control/` 밖의
+  최상위 폴더 — 두 보드가 공유하는 자원이라 특정 PlatformIO 프로젝트에 안 묶여 있음.
+  **gitignore됨** — HiveMQ 자격증명이 하드코딩돼 있어서. `remote_control/src/secrets.h`도
+  동일. 둘 다 `*.example` 템플릿(플레이스홀더 자격증명)이 커밋되어 있으니, 새로 세팅할
+  땐 그걸 복사해서 실제 값 채우면 됨.
 - `bedroom_ide/` — 안방 펌웨어의 Arduino IDE용 사본 (gitignore됨). PlatformIO 원본을
   고치면 자동으로 안 따라가니 필요 시 수동 복사.
 
@@ -59,8 +60,12 @@ GitHub: https://github.com/ehg43vvyydb3/remote_control_home (public). 초기 설
   - 바람세기 "약" = `kLgAcFanLowest`(0), `kLgAcFanLow`(1) 아님
   - 상하바람 = 토글형, `kLgAcSwingVToggle`(0x8810001)
   - 좌우바람 = 토글형, 라이브러리에 없는 이 리모컨 고유 raw `0x8813004`
-- **스윙 raw 전송은 반드시 별도 `IRLgAc` 객체로** (`lgAcSwing`). 상태 전송용 객체에
-  `setRaw()`하면 power/mode/temp/fan 비트가 오염되어 다음 명령이 깨진다 (실측 버그).
+  - 파워냉방(제트쿨) = 상태 지정형이 아니라 단일 raw 프레임 `0x8810089`
+    (전원ON+냉방+15도+라이브러리가 모르는 전용 팬단계가 한 번에 인코딩됨,
+    2026-08-03 캡처). 온도/팬 개별 조정 불가 - `LgAc::powerCool()`이 그대로 재전송.
+- **스윙/파워냉방 raw 전송은 반드시 별도 `IRLgAc` 객체로** (`lgAcSwing`,
+  `lgAcPowerCool`). 상태 전송용 객체에 `setRaw()`하면 power/mode/temp/fan 비트가
+  오염되어 다음 명령이 깨진다 (실측 버그).
 - `setTemp()`는 모드를 냉방으로 강제한다 — 자동 모드에서 "온도 낮췄는데 안 시원함"
   재발 방지 (의도된 동작이니 제거하지 말 것).
 - 검증 방법: 거실 보드의 IR 수신 모듈이 자기 송신을 루프백으로 잡아서 디코딩해준다.

@@ -10,7 +10,7 @@ build/
 
 # Secrets - WiFi/MQTT credentials must not be committed
 remote_control/src/secrets.h
-remote_control/web/remote.html
+web/remote.html
 # Arduino IDE 수동 테스트용 사본 - secrets.h에 실제 자격증명이 들어있음
 bedroom_ide/
 

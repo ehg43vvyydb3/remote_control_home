@@ -20,6 +20,12 @@ namespace {
 // 고유 값이라 상수 대신 실측값을 그대로 재전송한다. (사용자 확인: "좌우 스윙일거야")
 constexpr uint32_t kLgAcSwingHToggleRaw = 0x8813004;
 
+// 파워냉방(제트쿨) 버튼 실측 raw 코드 (2026-08-03 캡처, 6711A20070P 리모컨, 거실
+// 보드 IR 수신 모듈로 루프백 확인). 단일 프레임으로 전원ON+냉방+15도+전용 팬단계를
+// 한 번에 지정한다. IRLgAc 라이브러리는 이 팬 값을 모른다("UNKNOWN"으로 디코딩) -
+// 상태 필드 조합이 아니라 리모컨이 실제로 보내는 그대로를 재전송해야 하는 이유.
+constexpr uint32_t kLgAcPowerCoolRaw = 0x8810089;
+
 IRrecv  irrecv(PIN_IR_RX, 1024, 50, true);  // 50us timeout (LG 프로토콜용)
 IRLgAc  lgAc(PIN_IR_TX);
 IRLgAc  lgAcDecoder(PIN_IR_TX);  // RX로 캡처한 신호 해석 전용 (송신 안 함)
@@ -27,6 +33,9 @@ IRLgAc  lgAcDecoder(PIN_IR_TX);  // RX로 캡처한 신호 해석 전용 (송신
 // power/mode/temp/fan 상태 비트를 통째로 덮어써서, 다음 전원/모드 명령이 깨진
 // 잔여 비트와 섞여 나간다 (2026-07-20 실측: 스윙 토글 이후 전원 ON이 안 먹던 원인).
 IRLgAc  lgAcSwing(PIN_IR_TX);
+// 파워냉방 raw 전송 전용 - lgAc에 setRaw()하면 스윙과 같은 이유로 power/mode/temp/fan
+// 상태 비트가 오염된다.
+IRLgAc  lgAcPowerCool(PIN_IR_TX);
 
 State   currentState{
     .power        = false,
@@ -83,6 +92,8 @@ void begin() {
     lgAc.calibrate();
     lgAcSwing.begin();
     lgAcSwing.calibrate();
+    lgAcPowerCool.begin();
+    lgAcPowerCool.calibrate();
 
     if (receiverEnabled) {
         irrecv.setUnknownThreshold(12);
@@ -153,6 +164,23 @@ void toggleSwingH() {
 
     Serial.printf("[LgAc] Sent SwingH toggle (estimated swingH=%s)\n",
                   currentState.swingH ? "on" : "off");
+}
+
+void powerCool() {
+    // 리모컨이 실제로 보내는 단일 프레임을 그대로 재전송 - 전원ON+냉방+15도+전용
+    // 팬단계가 한 번에 지정된다(개별 조정 불가). currentState는 캡처된 프레임의
+    // 디코딩 결과(power=on, mode=cool, temp=15)에 맞춰 갱신해 status가 실제와
+    // 어긋나지 않게 한다.
+    lgAcPowerCool.setRaw(kLgAcPowerCoolRaw, decode_type_t::LG);
+    lgAcPowerCool.send(IR_REPEAT - 1);
+
+    currentState.power = true;
+    currentState.mode = Mode::COOL;
+    currentState.temp = 15;
+    currentState.fan = Fan::JET;
+    refreshStateTimestamp();
+
+    Serial.println("[LgAc] Sent PowerCool (power=on mode=cool temp=15 fan=jet)");
 }
 
 const State& getState() {

@@ -26,11 +26,12 @@ LG 휘센 천장형 에어컨(디스플레이 없음)을 ESP32-S3로 IR 제어�
 ├── CLAUDE.md                     # 하드웨어/펌웨어 시행착오 요약
 ├── README.md                     # 이 파일
 │
+├── web/                            # 웹 UI (거실/안방 공통, PlatformIO 프로젝트와 독립)
+│   ├── remote.html                 # MQTT 기반 리모컨 (gitignore됨 - 브로커 자격증명 포함)
+│   └── remote.html.example         # remote.html 템플릿
+│
 └── remote_control/                # PlatformIO 프로젝트
     ├── platformio.ini             # 환경: esp32-s3-devkitc-1(거실) / esp32-s3-bedroom(안방)
-    ├── web/
-    │   ├── remote.html            # 웹 UI (MQTT 기반, gitignore됨 - 브로커 자격증명 포함)
-    │   └── remote.html.example    # remote.html 템플릿
     └── src/
         ├── secrets.h              # WiFi/MQTT 자격증명 (gitignore됨)
         ├── secrets.example.h      # secrets.h 템플릿
@@ -51,7 +52,7 @@ LG 휘센 천장형 에어컨(디스플레이 없음)을 ESP32-S3로 IR 제어�
 ## 준비
 
 1. `remote_control/src/secrets.example.h`를 `secrets.h`로 복사 후 실제 WiFi/MQTT 정보 입력
-2. `remote_control/web/remote.html.example`을 `remote.html`로 복사 후 브로커 접속 정보 입력
+2. `web/remote.html.example`을 `remote.html`로 복사 후 브로커 접속 정보 입력
 3. VS Code + PlatformIO 플러그인에서 `remote_control` 폴더 열기
 
 ## 빌드 & 업로드

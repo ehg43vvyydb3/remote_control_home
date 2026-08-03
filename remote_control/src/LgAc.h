@@ -21,7 +21,8 @@ enum class Fan {
     WEAK = 0,   // 약
     MEDIUM,     // 중
     STRONG,     // 강
-    AUTO        // 자동
+    AUTO,       // 자동
+    JET         // 파워냉방(제트) 전용 - 일반 팬 단계로 지정 불가, powerCool()로만 진입
 };
 
 struct State {
@@ -46,6 +47,9 @@ void setTemp(uint8_t celsius);
 void setFan(Fan fan);
 void toggleSwingV();
 void toggleSwingH();
+// 파워냉방(제트쿨): 상태 지정형이 아니라 리모컨 실측 raw 코드를 그대로 재전송하는
+// 전용 커맨드 (2026-08-03 캡처, 6711A20070P 리모컨). 온도/팬을 개별 지정할 수 없다.
+void powerCool();
 
 const State& getState();
 

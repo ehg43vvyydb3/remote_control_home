@@ -25,6 +25,7 @@ String fanToString(LgAc::Fan fan) {
         case LgAc::Fan::MEDIUM: return "mid";
         case LgAc::Fan::STRONG: return "high";
         case LgAc::Fan::AUTO:   return "auto";
+        case LgAc::Fan::JET:    return "jet";
         default:                return "auto";
     }
 }
@@ -413,6 +414,10 @@ String execute(const String& cmd) {
     if (cmd == "fan/auto") {
         LgAc::setFan(LgAc::Fan::AUTO);
         return okJson("fan_auto");
+    }
+    if (cmd == "powercool") {
+        LgAc::powerCool();
+        return okJson("powercool");
     }
     if (cmd == "swing/v/toggle") {
         LgAc::toggleSwingV();

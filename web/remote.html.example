@@ -74,6 +74,8 @@
             <button class="danger" id="btnOff" onclick="cmd('power/off')">전원 OFF</button>
         </div>
 
+        <button style="width:100%;margin-bottom:16px" onclick="cmd('powercool')">파워냉방 (제트쿨)</button>
+
         <div class="sched-row" style="margin-top:-8px;margin-bottom:16px">
             <label><input type="checkbox" id="blowOffCheck" onchange="setBlowOff(this.checked)"> 끌 때 20분 송풍 후 종료</label>
         </div>

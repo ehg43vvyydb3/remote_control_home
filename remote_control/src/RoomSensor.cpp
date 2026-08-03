@@ -32,8 +32,14 @@ void loop() {
         reading.humidity = th.humidity;
         reading.measuredAt = now;
     } else {
-        // 실패 시 이전 값 유지, 로그만 남김 (DHT11은 간헐적 실패가 흔함)
+        // 실패 시 이전 값 유지, 로그만 남김 (DHT11은 간헐적 실패가 흔함).
+        // 단, 이 상태가 오래 지속되면(배선 불량 등) 낡은 값을 계속 유효한 것처럼
+        // Rule 판단에 쓰게 되므로 일정 시간 이상 실패하면 무효 처리한다.
         Serial.printf("[RoomSensor] read failed: %s\n", dht.getStatusString());
+        if (reading.valid && now - reading.measuredAt > DHT_STALE_TIMEOUT_MS) {
+            Serial.println("[RoomSensor] no valid reading in a while, marking stale");
+            reading.valid = false;
+        }
     }
 }
 

@@ -51,6 +51,56 @@ void setupWiFi() {
     }
 }
 
+// setupWiFi()는 부팅 시 1회만 붙는다 - 이후 끊기면(공유기 재부팅 등) 아무도 다시
+// 안 붙여줘서 방치된 보드가 영영 오프라인으로 남을 수 있다. loop()에서 주기적으로
+// 감지해 재연결을 시도하고, 그래도 오래 안 붙으면 최후 수단으로 재부팅한다.
+void checkWiFi() {
+    static unsigned long disconnectedSince = 0;
+    static unsigned long lastReconnectAttempt = 0;
+    static bool wasConnected = true;
+
+    if (WiFi.status() == WL_CONNECTED) {
+        wasConnected = true;
+        return;
+    }
+
+    unsigned long now = millis();
+    if (wasConnected) {
+        wasConnected = false;
+        disconnectedSince = now;
+        Serial.println("[WiFi] Disconnected");
+    }
+
+    if (now - lastReconnectAttempt > WIFI_RECONNECT_INTERVAL_MS) {
+        lastReconnectAttempt = now;
+        Serial.println("[WiFi] Reconnect attempt...");
+        WiFi.reconnect();
+    }
+
+    if ((long)(now - disconnectedSince) > (long)WIFI_RESTART_AFTER_MS) {
+        Serial.println("[WiFi] Disconnected too long, restarting...");
+        ESP.restart();
+    }
+}
+
+// 장시간 가동 중 힙 파편화로 TLS 핸드셰이크 등 큰 할당이 실패하기 시작하면 증상이
+// 들쭉날쭉해서 진단이 어렵다. 크래시로 이어지기 전에 여유 힙이 임계치 아래로
+// 떨어지면 선제적으로 재부팅해 깨끗한 상태로 되돌린다.
+void checkHeap() {
+    static unsigned long lastCheck = 0;
+    unsigned long now = millis();
+    if (now - lastCheck < HEAP_CHECK_INTERVAL_MS) {
+        return;
+    }
+    lastCheck = now;
+
+    uint32_t freeHeap = ESP.getFreeHeap();
+    if (freeHeap < HEAP_CRITICAL_FREE_BYTES) {
+        Serial.printf("[Heap] Critically low (%u bytes free), restarting...\n", freeHeap);
+        ESP.restart();
+    }
+}
+
 void setupRoutes() {
     // ----- Power -----
     server.on("/power/on", HTTP_GET, [](AsyncWebServerRequest* request) {
@@ -93,6 +143,11 @@ void setupRoutes() {
 
     server.on("/fan/auto", HTTP_GET, [](AsyncWebServerRequest* request) {
         request->send(200, "application/json", Commands::execute("fan/auto"));
+    });
+
+    // ----- Power Cool (파워냉방/제트쿨, 리모컨 raw 캡처 재전송) -----
+    server.on("/powercool", HTTP_GET, [](AsyncWebServerRequest* request) {
+        request->send(200, "application/json", Commands::execute("powercool"));
     });
 
     // ----- Swing (상하/좌우바람) -----
@@ -174,5 +229,7 @@ void loop() {
     Mqtt::loop();
     Schedule::loop();
     RoomSensor::loop();
+    checkWiFi();
+    checkHeap();
     delay(1);
 }
