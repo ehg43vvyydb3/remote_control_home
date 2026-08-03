@@ -405,4 +405,12 @@ uint32_t blowOffRemainingSec() {
     return diff > 0 ? diff / 1000 : 0;
 }
 
+void cancelBlowOff() {
+    if (!blowOff.pending) {
+        return;
+    }
+    blowOff.pending = false;
+    Serial.println("[Schedule] Blow-before-off cancelled (power stays as-is)");
+}
+
 } // namespace Schedule

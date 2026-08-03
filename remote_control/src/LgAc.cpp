@@ -228,15 +228,27 @@ void handleReceiver() {
                     lgAcDecoder.getTemp(), lgAcDecoder.getFan());
             }
         } else {
+            // 거실은 수신 모듈이 상시 켜져 있어(HAS_IR_RX) 주변 잡음/타 리모컨 신호도
+            // 여기로 잡힌다. 버퍼(최대 1024엔트리)를 통째로 찍으면 Serial.print가
+            // 수백ms씩 loop()를 막아 그 사이 들어온 MQTT 명령이 지연/유실된다 - 거실
+            // 보드만 "가끔 반응 없음" 증상을 보인 원인으로 추정(2026-08-03). 실제
+            // 리모컨 캡처는 대부분 200엔트리 이내라 디버깅 용도로는 이걸로 충분하다.
+            constexpr uint16_t kMaxDumpEntries = 200;
+            uint16_t totalEntries = results.rawlen - 1;
+            uint16_t dumpEntries = totalEntries < kMaxDumpEntries ? totalEntries : kMaxDumpEntries;
+
             Serial.println("UNKNOWN 프로토콜, raw timing 기록:");
             Serial.print("rawData (");
-            Serial.print(results.rawlen - 1);
+            Serial.print(totalEntries);
             Serial.print("): ");
-            for (uint16_t i = 1; i < results.rawlen; ++i) {
+            for (uint16_t i = 1; i <= dumpEntries; ++i) {
                 Serial.print(results.rawbuf[i] * RAWTICK);
-                if (i + 1 < results.rawlen) {
+                if (i < dumpEntries) {
                     Serial.print(",");
                 }
+            }
+            if (totalEntries > kMaxDumpEntries) {
+                Serial.printf(" ...(%u개 생략)", totalEntries - kMaxDumpEntries);
             }
             Serial.println();
         }

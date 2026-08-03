@@ -353,6 +353,17 @@ String executeRule(const String& rest) {
 } // namespace
 
 String execute(const String& cmd) {
+    // 에어컨이 꺼진 상태에서 동작(모드/온도/팬/스윙/파워냉방) 커맨드가 오면, 그
+    // 커맨드의 IR 프레임만으로는 실제 유닛이 안 켜지는 경우가 있어(파워냉방 raw
+    // 프레임 실측) 먼저 일반 전원ON 신호를 보낸 뒤 원래 커맨드를 이어서 처리한다.
+    // 전원/스케줄/타이머/규칙/blowoff 커맨드는 전원을 직접 다루므로 대상에서 뺀다.
+    bool isOperationCmd = cmd.startsWith("mode/") || cmd.startsWith("temp/") ||
+                           cmd.startsWith("fan/") || cmd.startsWith("swing/") ||
+                           cmd == "powercool";
+    if (isOperationCmd && !LgAc::getState().power) {
+        LgAc::powerOn();
+    }
+
     if (cmd == "power/on") {
         Schedule::requestPowerOn();
         return okJson("power_on");
@@ -368,6 +379,10 @@ String execute(const String& cmd) {
     if (cmd == "blowoff/disable") {
         Schedule::setBlowBeforeOff(false);
         return okJson("blowoff_disable");
+    }
+    if (cmd == "blowoff/cancel") {
+        Schedule::cancelBlowOff();
+        return okJson("blowoff_cancel");
     }
     if (cmd == "mode/cool") {
         LgAc::setMode(LgAc::Mode::COOL);

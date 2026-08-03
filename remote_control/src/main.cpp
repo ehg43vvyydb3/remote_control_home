@@ -202,9 +202,11 @@ void setup() {
 
     Serial.printf("\n[%s] LG AC Remote starting...\n", HOSTNAME);
 
-    // 거실(HAS_IR_RX=true)만 수신 모듈이 있음 - 학습/캡처/디버깅용으로 계속 켜둔다.
-    // 안방(HAS_IR_RX=false)은 수신 모듈 자체가 배선 안 돼 있어서 항상 꺼둔다.
-    LgAc::enableReceiver(HAS_IR_RX);
+    // 거실(HAS_IR_RX=true)만 수신 모듈이 배선돼 있지만, 평소엔 꺼둔다. 상시 켜두면
+    // 주변 잡음/타 리모컨 신호까지 잡아서 loop()가 블로킹되고 그 사이 MQTT 명령이
+    // 지연/유실됐다(2026-08-03 실측: 거실 보드 "가끔 반응 없음"의 원인). IR 캡처/
+    // 디버깅이 필요할 때만 아래를 HAS_IR_RX로 바꿔 임시로 켤 것.
+    LgAc::enableReceiver(false);
     LgAc::begin();
     setupWiFi();
 

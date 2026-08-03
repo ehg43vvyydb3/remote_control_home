@@ -60,6 +60,9 @@ bool setBlowBeforeOff(bool enabled);
 bool blowBeforeOffEnabled();
 bool blowOffPending();
 uint32_t blowOffRemainingSec();
+// 대기 중인 송풍 후 종료를 취소한다 (전원/모드는 그대로 유지 - cancelTimer()와 동일한
+// 성격: 예정된 동작만 멈추고 현재 상태는 건드리지 않는다).
+void cancelBlowOff();
 
 // 매일 반복 스케줄 (type: "on" | "off"). tempC는 "on"에서만 의미 있음(0=온도 변경 안 함).
 bool setDaily(const String& type, uint8_t hour, uint8_t minute, uint8_t tempC = 0);

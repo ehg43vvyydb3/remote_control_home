@@ -10,9 +10,13 @@ GitHub: https://github.com/ehg43vvyydb3/remote_control_home (public). 초기 설
 
 ## 구조
 
-- `remote_control/` — PlatformIO 프로젝트 (펌웨어 본체). 환경 2개:
-  - `esp32-s3-devkitc-1` — 거실 (IR 수신 모듈 있음, 캡처/루프백 디버깅용)
-  - `esp32-s3-bedroom` — 안방 (`-DDEVICE_BEDROOM`, 수신 모듈 없음)
+- `remote_control/` — PlatformIO 프로젝트 (펌웨어 본체). 환경 3개:
+  - `esp32-c3-livingroom` — 거실, **현재 실사용 중** (2026-08-03 정품 C3 SuperMini로 교체
+    완료). IR 수신 모듈 배선되어 있으나 평소엔 비활성 (아래 "IR 수신" 항목 참고)
+  - `esp32-s3-devkitc-1` — 거실 구(舊) 환경, DevKitC-1 보드용. 실물은 이미 C3로
+    교체되어 더 안 씀 - 당장 지우진 않았지만 업로드 대상 아님
+  - `esp32-s3-bedroom` — 안방 (`-DDEVICE_BEDROOM`, IR 수신 모듈 없음). 아직 라벨
+    오표기 S3 SuperMini 클론 그대로 - C3 교체 안 됨
   - 기기별 분기(핀/토픽/호스트네임)는 전부 `src/Config.h`의 `#if defined(DEVICE_BEDROOM)`
 - `web/remote.html` — 유일한 웹 UI (MQTT, 거실/안방 드롭다운). `remote_control/` 밖의
   최상위 폴더 — 두 보드가 공유하는 자원이라 특정 PlatformIO 프로젝트에 안 묶여 있음.
@@ -30,17 +34,21 @@ GitHub: https://github.com/ehg43vvyydb3/remote_control_home (public). 초기 설
 | IR 수신 (거실만 배선) | 5 |
 | DHT11 | 6 |
 
-- 거실: ESP32-S3 DevKitC-1 (8MB flash), USB-시리얼 칩 CH343 → 보통 COM5
+- 거실: 정품 ESP32-C3 SuperMini (2026-08-03 교체, `esp32-c3-livingroom` 환경).
+  4MB flash. 네이티브 USB(VID 303A) → 포트 번호는 뽑을 때마다 바뀔 수 있음
+  (`pio device list`로 확인, 최근엔 COM8)
 - 안방: "C3 SuperMini"로 팔린 보드지만 **실리콘은 S3** (esptool 칩 감지로 확인,
   라벨 오표기 클론). 4MB flash. 네이티브 USB(VID 303A) → COM6/COM7로 잡힘
-- IR 송신 모듈은 5V 전원 권장 (3.3V는 사거리 짧아짐). DevKitC-1의 "5Vin" 핀은
-  입력 전용이라 전원 출력 안 됨
+- IR 송신 모듈은 5V 전원 권장 (3.3V는 사거리 짧아짐). (구)거실 DevKitC-1의 "5Vin"
+  핀은 입력 전용이라 전원 출력 안 됐음 - C3 SuperMini는 해당 사항 없음
 
-## 안방 SuperMini 보드 다룰 때 (시행착오 요약)
+## SuperMini 계열 보드 다룰 때 (시행착오 요약, 원래 안방 기준 - 거실도 SuperMini라 아마 해당)
 
 1. **자동 리셋 회로가 없다.** 업로드 전 BOOT 누른 채 RESET(다운로드 모드 진입),
    업로드 후 RESET 한 번 더(앱 부팅). esptool의 "Hard resetting" 메시지는 실제로
-   안 먹힌다.
+   안 먹힌다. (거실 C3 SuperMini는 2026-08-03 최초 업로드 때 이 과정 없이도
+   `pio run -t upload`가 성공은 했음 - 그런데 앱이 실제로 떴는지는 시리얼로 확인
+   못 함, CLAUDE.md "검증/디버깅 팁" 참고. 반응 없으면 수동 RESET부터 시도할 것)
 2. **flash_size를 4MB로 명시해야 한다** (`board_upload.flash_size = 4MB`).
    DevKitC-1 보드 정의(8MB)를 그대로 쓰면 이미지 헤더 불일치로 부팅 직후
    `spi_flash: Detected size(4096k) smaller...` 크래시-재부팅 무한 루프. 이 증상은
@@ -69,7 +77,18 @@ GitHub: https://github.com/ehg43vvyydb3/remote_control_home (public). 초기 설
 - `setTemp()`는 모드를 냉방으로 강제한다 — 자동 모드에서 "온도 낮췄는데 안 시원함"
   재발 방지 (의도된 동작이니 제거하지 말 것).
 - 검증 방법: 거실 보드의 IR 수신 모듈이 자기 송신을 루프백으로 잡아서 디코딩해준다.
-  시리얼 로그로 보낸 코드가 의도대로인지 즉시 확인 가능.
+  시리얼 로그로 보낸 코드가 의도대로인지 즉시 확인 가능. 단, **IR 수신은 평소 꺼둠**
+  (아래 항목) - 캡처/검증할 땐 `main.cpp`의 `LgAc::enableReceiver(false)`를 잠깐
+  `true`(또는 `HAS_IR_RX`)로 바꿔 재빌드/업로드해야 함.
+- **IR 수신은 평소 비활성 상태로 둔다 (2026-08-03 실측 버그 수정).** 거실 보드가
+  HAS_IR_RX=true라고 상시 켜뒀더니, 주변 잡음/타 리모컨 신호를 잡을 때마다
+  `LgAc::handleReceiver()`가 raw 버퍼(최대 1024엔트리)를 통째로 `Serial.print`해서
+  최악의 경우 수백ms씩 `loop()`를 블로킹했다. 그 사이 `Mqtt::loop()`가 안 돌아서
+  웹 UI(MQTT 경로) 명령이 지연되거나, 블로킹이 길면 PubSubClient 15초 keepalive를
+  넘겨 명령이 아예 유실됐다 - "거실 보드만 가끔 반응 없음" 증상의 원인이었음.
+  수정: raw 덤프를 200엔트리로 캡핑(`LgAc.cpp`) + `main.cpp`에서 부팅 시
+  `LgAc::enableReceiver(false)`로 고정(더 이상 `HAS_IR_RX`를 그대로 안 씀). 안방은
+  수신 모듈이 배선 자체가 안 돼 있어서 원래 해당 없음.
 
 ## 스케줄/규칙 (Schedule.h)
 
@@ -103,9 +122,9 @@ GitHub: https://github.com/ehg43vvyydb3/remote_control_home (public). 초기 설
 
 ```sh
 cd remote_control
-pio run                                   # 두 환경 모두
-pio run -e esp32-s3-bedroom -t upload --upload-port COM7   # 안방 (수동 리셋 필요)
-pio run -e esp32-s3-devkitc-1 -t upload --upload-port COM5 # 거실
+pio run                                                      # 전체 환경 빌드
+pio run -e esp32-s3-bedroom -t upload --upload-port COM7     # 안방 (수동 리셋 필요할 수 있음)
+pio run -e esp32-c3-livingroom -t upload --upload-port COM8  # 거실 (포트는 pio device list로 재확인)
 ```
 
 Arduino IDE로 안방 빌드 시: Board=ESP32S3 Dev Module, USB CDC On Boot=Enabled,
@@ -126,6 +145,6 @@ Flash Size=4MB, Partition Scheme=Huge APP.
 
 ## 향후 계획
 
-- 두 기기 모두 정품 ESP32-C3로 통일 예정 (현 SuperMini는 리셋이 번거로움).
-  코드는 env 추가만으로 준비돼 있고, C3 빌드가 플래시 40%/RAM 12%로 여유 확인됨.
+- 거실은 정품 ESP32-C3 SuperMini로 교체 완료(2026-08-03). 안방도 통일 예정 (현
+  SuperMini 클론은 리셋이 번거로움) - 아직 미착수.
 - OTA/Home Assistant/IR 학습은 의도적으로 보류 중 — 멋대로 추가하지 말 것.
